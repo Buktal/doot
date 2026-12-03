@@ -18,6 +18,9 @@ use crate::{
         LeaseBoolFuture, LeaseCheckFuture, LeaseReleaseFuture,
     },
     model::{ThreadChange, TurnStatus},
+    pull_requests::{
+        GitDeliveryExitSummaryProvider, PullRequestLinkedThread, ThreadPullRequestLink,
+    },
     storage::{StoredCheckpointRef, StoredCheckpointRestoreTx, StoredTurnCheckpoint},
     support::now_epoch_millis,
     workspace::{
@@ -344,6 +347,59 @@ impl AgentRuntime {
             .checkpoint_exit_provider
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(provider);
+    }
+
+    /// Installs the weak provider supplying active remote Git delivery summaries to `exit_summary()`.
+    pub(crate) fn set_git_delivery_exit_provider(
+        &self,
+        provider: Arc<dyn GitDeliveryExitSummaryProvider>,
+    ) {
+        *self
+            .inner
+            .git_delivery_exit_provider
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(provider);
+    }
+
+    /// Upserts one persisted thread-to-pull-request link for a visible local thread.
+    pub(crate) async fn upsert_thread_pull_request(
+        &self,
+        record: &ThreadPullRequestLink,
+    ) -> Result<ThreadPullRequestLink, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        state.ensure_thread_visible(record.thread_id)?;
+        let _ = state.store.thread(record.thread_id)?;
+        state.store.upsert_thread_pull_request(record)
+    }
+
+    /// Lists all persisted pull requests associated with a visible local thread.
+    pub(crate) async fn list_thread_pull_requests(
+        &self,
+        thread_id: Uuid,
+    ) -> Result<Vec<ThreadPullRequestLink>, RuntimeError> {
+        let state = self.inner.state.lock().await;
+        state.ensure_thread_visible(thread_id)?;
+        let _ = state.store.thread(thread_id)?;
+        state.store.list_thread_pull_requests(thread_id)
+    }
+
+    /// Reverse-looks up all visible non-deleted local threads linked to `(host, repository_key, pr_number)`.
+    pub(crate) async fn list_pull_request_linked_threads(
+        &self,
+        workspace_id: Option<Uuid>,
+        host: &str,
+        repository_key: &str,
+        pr_number: u64,
+    ) -> Result<Vec<PullRequestLinkedThread>, RuntimeError> {
+        let state = self.inner.state.lock().await;
+        let mut linked = state.store.list_pull_request_linked_threads(
+            workspace_id,
+            host,
+            repository_key,
+            pr_number,
+        )?;
+        linked.retain(|entry| !state.deleting_threads.contains(&entry.thread_id));
+        Ok(linked)
     }
 
     /// Installs the weak checkpoint lifecycle hook invoked at turn boundaries and thread/workspace deletions.

@@ -414,3 +414,814 @@ async fn gh_cli_runner_enforces_disabled_policy_timeout_and_concurrency_cap() {
     }
     assert_eq!(completed.load(Ordering::Relaxed), 4);
 }
+
+mod service_and_cache_tests {
+    use std::{
+        fs,
+        path::Path,
+        process::Command,
+        sync::{
+            Arc, Mutex as StdMutex,
+            atomic::{AtomicI64, AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+
+    use pamu_provider_api::{
+        ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderDescription,
+        ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
+    };
+    use tokio::sync::Notify;
+
+    /// Minimal test `ProviderAdapter` allowing `AgentRuntime::create_thread` in PR service tests.
+    struct DummyProvider;
+
+    impl ProviderAdapter for DummyProvider {
+        /// Returns static metadata for the PR test fixture provider.
+        fn description(&self) -> ProviderDescription {
+            ProviderDescription {
+                id: "pr-test-provider",
+                name: "PR Test Provider",
+                supports_server_url: false,
+                capabilities: ProviderCapabilities::default(),
+            }
+        }
+
+        /// Reports the fixture provider as authenticated.
+        fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
+            Box::pin(async {
+                ProviderStatus::available(
+                    "1.0.0",
+                    None,
+                    ProviderAuthStatus::Authenticated {
+                        label: Some("Fixture".into()),
+                        account: None,
+                    },
+                )
+            })
+        }
+
+        /// Stub connect (unused by PR service tests).
+        fn connect(
+            &self,
+            _context: SessionContext,
+        ) -> ProviderFuture<Result<ProviderSession, String>> {
+            Box::pin(async { Err("unused".into()) })
+        }
+    }
+
+    use crate::{
+        CommandFailureCode, PullRequestError, RuntimeError, RuntimeServices,
+        RuntimeServicesOptions,
+        model::CreateThread,
+        pull_requests::{
+            BranchPullRequestStatusRequest, CreateProviderPullRequestParams,
+            CreatePullRequestOutcome, CreatePullRequestRequest, GitDeliveryKind,
+            PR_CACHE_MAX_ENTRIES, PR_CACHE_TTL_MS, PR_FAILURE_BACKOFF_BASE_MS,
+            PR_FAILURE_BACKOFF_MAX_MS, PreparePullRequestRequest, ProviderAuthProbe,
+            PullRequestCache, PullRequestCacheKey, PullRequestCacheLookup, PullRequestChecksState,
+            PullRequestForgeKind, PullRequestLinkSource, PullRequestLinkedThreadsRequest,
+            PullRequestMergeability, PullRequestProvider, PullRequestProviderFuture,
+            PullRequestReviewDecision, PullRequestService, PullRequestSnapshot, PullRequestState,
+            PullRequestUnavailableReason, compute_pr_failure_backoff_ms,
+        },
+    };
+
+    /// Runs a host `git` command in `dir` and panics on failure.
+    fn run_git(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .expect("spawn git");
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// Builds a sample `PullRequestSnapshot` for deterministic service/cache assertions.
+    fn sample_snapshot(
+        number: u64,
+        head_branch: &str,
+        base_branch: &str,
+        draft: bool,
+    ) -> PullRequestSnapshot {
+        PullRequestSnapshot {
+            host: "github.com".into(),
+            repository_key: "Buktal/pamu".into(),
+            number,
+            url: format!("https://github.com/Buktal/pamu/pull/{number}"),
+            title: format!("PR #{number} for {head_branch}"),
+            state: if draft {
+                PullRequestState::Draft
+            } else {
+                PullRequestState::Open
+            },
+            is_draft: draft,
+            head_branch: head_branch.into(),
+            base_branch: base_branch.into(),
+            author_login: Some("buktal".into()),
+            review_decision: PullRequestReviewDecision::Approved,
+            reviewers: Vec::new(),
+            checks_state: PullRequestChecksState::Passing,
+            checks: Vec::new(),
+            mergeability: PullRequestMergeability::Mergeable,
+            merge_state_status: Some("CLEAN".into()),
+            additions: 12,
+            deletions: 3,
+            changed_files: 2,
+            updated_at: "2026-12-03T10:00:00Z".into(),
+            fetched_at: 1_000_000,
+        }
+    }
+
+    /// Programmable in-memory `PullRequestProvider` for deterministic network-free service tests.
+    struct FakePullRequestProvider {
+        auth_probe: StdMutex<ProviderAuthProbe>,
+        open_pr: StdMutex<Option<PullRequestSnapshot>>,
+        branch_pr_result: StdMutex<Result<Option<PullRequestSnapshot>, &'static str>>,
+        create_error: StdMutex<Option<&'static str>>,
+        find_branch_calls: AtomicUsize,
+        create_calls: AtomicUsize,
+        block_create: StdMutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    }
+
+    impl Default for FakePullRequestProvider {
+        /// Builds an authenticated GitHub fake provider returning no PR until configured.
+        fn default() -> Self {
+            Self {
+                auth_probe: StdMutex::new(ProviderAuthProbe {
+                    installed: true,
+                    version: Some("2.67.0".into()),
+                    authenticated: true,
+                    account: Some("buktal".into()),
+                    claimed_hosts: vec!["github.com".into()],
+                }),
+                open_pr: StdMutex::new(None),
+                branch_pr_result: StdMutex::new(Ok(None)),
+                create_error: StdMutex::new(None),
+                find_branch_calls: AtomicUsize::new(0),
+                create_calls: AtomicUsize::new(0),
+                block_create: StdMutex::new(None),
+            }
+        }
+    }
+
+    impl PullRequestProvider for FakePullRequestProvider {
+        /// Returns the configured auth probe state.
+        fn probe_auth<'a>(
+            &'a self,
+            _host: &'a str,
+        ) -> PullRequestProviderFuture<'a, Result<ProviderAuthProbe, RuntimeError>> {
+            let probe = self.auth_probe.lock().unwrap().clone();
+            Box::pin(async move { Ok(probe) })
+        }
+
+        /// Returns the configured open PR snapshot, if any.
+        fn find_open_pull_request<'a>(
+            &'a self,
+            _host: &'a str,
+            _repository_key: &'a str,
+            _head_branch: &'a str,
+        ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>>
+        {
+            let open = self.open_pr.lock().unwrap().clone();
+            Box::pin(async move { Ok(open) })
+        }
+
+        /// Tracks call counts and returns the configured branch PR lookup outcome.
+        fn find_branch_pull_request<'a>(
+            &'a self,
+            _host: &'a str,
+            _repository_key: &'a str,
+            _head_branch: &'a str,
+        ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>>
+        {
+            self.find_branch_calls.fetch_add(1, Ordering::SeqCst);
+            let outcome = self.branch_pr_result.lock().unwrap().clone();
+            Box::pin(async move {
+                match outcome {
+                    Ok(snapshot) => Ok(snapshot),
+                    Err("timeout") => Err(RuntimeError::PullRequest(PullRequestError::Timeout(
+                        "simulated gh timeout".into(),
+                    ))),
+                    Err("unauth") => Err(RuntimeError::PullRequest(
+                        PullRequestError::GhUnauthenticated,
+                    )),
+                    Err(other) => Err(RuntimeError::PullRequest(PullRequestError::CommandFailed(
+                        other.into(),
+                    ))),
+                }
+            })
+        }
+
+        /// Returns the open PR snapshot when queried by number.
+        fn view_pull_request<'a>(
+            &'a self,
+            _host: &'a str,
+            _repository_key: &'a str,
+            pr_number: u64,
+        ) -> PullRequestProviderFuture<'a, Result<PullRequestSnapshot, RuntimeError>> {
+            let snap = self
+                .open_pr
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| sample_snapshot(pr_number, "feat/demo", "main", false));
+            Box::pin(async move { Ok(snap) })
+        }
+
+        /// Simulates PR creation (with optional synchronization barrier for exit-summary assertions).
+        fn create_pull_request<'a>(
+            &'a self,
+            params: CreateProviderPullRequestParams,
+        ) -> PullRequestProviderFuture<'a, Result<PullRequestSnapshot, RuntimeError>> {
+            self.create_calls.fetch_add(1, Ordering::SeqCst);
+            let gate = self.block_create.lock().unwrap().clone();
+            let err_kind = *self.create_error.lock().unwrap();
+            Box::pin(async move {
+                if let Some((entered, release)) = gate {
+                    entered.notify_one();
+                    release.notified().await;
+                }
+                if let Some(code) = err_kind {
+                    if code == "already_exists" {
+                        let existing =
+                            sample_snapshot(77, &params.head_branch, &params.base_branch, false);
+                        *self.open_pr.lock().unwrap() = Some(existing);
+                        return Err(RuntimeError::PullRequest(PullRequestError::CommandFailed(
+                            "a pull request for branch already exists".into(),
+                        )));
+                    }
+                    return Err(RuntimeError::PullRequest(
+                        PullRequestError::PermissionDenied,
+                    ));
+                }
+                let mut created =
+                    sample_snapshot(88, &params.head_branch, &params.base_branch, params.draft);
+                created.title = params.title;
+                *self.open_pr.lock().unwrap() = Some(created.clone());
+                *self.branch_pr_result.lock().unwrap() = Ok(Some(created.clone()));
+                Ok(created)
+            })
+        }
+    }
+
+    /// Initializes a local Git repository pointing `origin` at a GitHub URL with a pushed feature branch.
+    fn setup_github_repo(remote_url: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let work = root.path().join("repo");
+        fs::create_dir_all(&work).unwrap();
+        run_git(&work, &["init", "-b", "main"]);
+        run_git(&work, &["config", "user.name", "Pamu Tester"]);
+        run_git(&work, &["config", "user.email", "tester@pamu.local"]);
+        fs::write(work.join("README.md"), "base\n").unwrap();
+        run_git(&work, &["add", "."]);
+        run_git(&work, &["commit", "-m", "initial"]);
+        run_git(&work, &["remote", "add", "origin", remote_url]);
+        // Seed local remote-tracking ref for `origin/main` without network calls.
+        run_git(&work, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        run_git(
+            &work,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
+        (root, work)
+    }
+
+    /// Verifies 128/129 LRU eviction, recency refresh, 60s TTL expiration, exponential failure backoff
+    /// (60s -> 120s -> 240s -> 480s -> 900s), and targeted invalidation on `PullRequestCache`.
+    #[test]
+    fn pr_cache_enforces_128_129_lru_eviction_ttl_and_exponential_backoff() {
+        let mut cache = PullRequestCache::default();
+        let t0 = 1_000_000_i64;
+
+        // Fill exactly 128 entries (boundary ceiling).
+        for idx in 1..=PR_CACHE_MAX_ENTRIES {
+            let key =
+                PullRequestCacheKey::new("github.com", "Buktal/pamu", &format!("branch-{idx}"));
+            cache.record_success(
+                key,
+                Some(sample_snapshot(
+                    idx as u64,
+                    &format!("branch-{idx}"),
+                    "main",
+                    false,
+                )),
+                t0,
+            );
+        }
+        assert_eq!(cache.len(), PR_CACHE_MAX_ENTRIES);
+
+        // Touch `branch-1` so `branch-2` becomes the least recently used entry.
+        let key_1 = PullRequestCacheKey::new("github.com", "buktal/pamu", "branch-1");
+        let key_2 = PullRequestCacheKey::new("github.com", "buktal/pamu", "branch-2");
+        assert!(matches!(
+            cache.lookup(&key_1, t0 + 10_000),
+            PullRequestCacheLookup::Hit(Some(_))
+        ));
+
+        // Insert 129th entry -> evicts `branch-2` while retaining `branch-1` and `branch-129`.
+        let key_129 = PullRequestCacheKey::new("github.com", "buktal/pamu", "branch-129");
+        cache.record_success(
+            key_129.clone(),
+            Some(sample_snapshot(129, "branch-129", "main", false)),
+            t0 + 10_000,
+        );
+        assert_eq!(cache.len(), PR_CACHE_MAX_ENTRIES);
+        assert_eq!(
+            cache.lookup(&key_2, t0 + 10_000),
+            PullRequestCacheLookup::Miss
+        );
+        assert!(matches!(
+            cache.lookup(&key_1, t0 + 10_000),
+            PullRequestCacheLookup::Hit(Some(_))
+        ));
+        assert!(matches!(
+            cache.lookup(&key_129, t0 + 10_000),
+            PullRequestCacheLookup::Hit(Some(_))
+        ));
+
+        // 60s TTL expires cleanly right at `t0 + PR_CACHE_TTL_MS`.
+        assert_eq!(
+            cache.lookup(&key_1, t0 + PR_CACHE_TTL_MS as i64),
+            PullRequestCacheLookup::Miss
+        );
+
+        // Verify exponential failure backoff progression (60s -> 120s -> 240s -> 480s -> 900s cap).
+        assert_eq!(compute_pr_failure_backoff_ms(1), PR_FAILURE_BACKOFF_BASE_MS);
+        assert_eq!(compute_pr_failure_backoff_ms(2), 120_000);
+        assert_eq!(compute_pr_failure_backoff_ms(3), 240_000);
+        assert_eq!(compute_pr_failure_backoff_ms(4), 480_000);
+        assert_eq!(compute_pr_failure_backoff_ms(5), PR_FAILURE_BACKOFF_MAX_MS);
+        assert_eq!(compute_pr_failure_backoff_ms(12), PR_FAILURE_BACKOFF_MAX_MS);
+
+        let fail_key = PullRequestCacheKey::new("github.com", "buktal/pamu", "branch-fail");
+        let b1 = cache.record_failure(
+            fail_key.clone(),
+            PullRequestUnavailableReason::GhTimeout,
+            "timed out".into(),
+            t0,
+        );
+        assert_eq!(b1, 60_000);
+        assert!(matches!(
+            cache.lookup(&fail_key, t0 + 30_000),
+            PullRequestCacheLookup::Backoff {
+                reason: PullRequestUnavailableReason::GhTimeout,
+                retry_after_ms: 30_000,
+                ..
+            }
+        ));
+        let b2 = cache.record_failure(
+            fail_key.clone(),
+            PullRequestUnavailableReason::GhTimeout,
+            "timed out".into(),
+            t0 + 60_000,
+        );
+        assert_eq!(b2, 120_000);
+
+        // Targeted invalidation clears backoff immediately.
+        cache.invalidate("github.com", "buktal/pamu", "branch-fail");
+        assert_eq!(
+            cache.lookup(&fail_key, t0 + 61_000),
+            PullRequestCacheLookup::Miss
+        );
+    }
+
+    /// Verifies `prepare_pull_request` (`pamu-merge-base` inheritance, `head == base`, unpushed branch,
+    /// `GhNotInstalled`/`GhUnauthenticated`, non-GitHub fallback compare URL), `create_pull_request`
+    /// (`opened_existing`, `head == base` rejection, concurrent duplicate race, draft creation + exit barrier),
+    /// cache hit/backoff/force-refresh, and PR <-> thread bidirectional linking & deletion exclusion.
+    #[tokio::test]
+    async fn pull_request_service_covers_prepare_create_cache_backoff_and_linked_threads() {
+        let (root, work) = setup_github_repo("https://github.com/Buktal/pamu.git");
+        let fake_provider = Arc::new(FakePullRequestProvider::default());
+        let services = RuntimeServices::open_with_pull_request_provider(
+            &root.path().join("agent.sqlite3"),
+            [Arc::new(DummyProvider) as Arc<dyn ProviderAdapter>],
+            RuntimeServicesOptions::default(),
+            fake_provider.clone(),
+        )
+        .unwrap();
+        let ws = services
+            .runtime
+            .register_workspace(work.clone())
+            .await
+            .unwrap();
+
+        let clock_ms = Arc::new(AtomicI64::new(2_000_000));
+        let clock_reader = Arc::clone(&clock_ms);
+        let pr_service = PullRequestService::with_cache_config(
+            services.runtime.clone(),
+            services.git.clone(),
+            fake_provider.clone(),
+            PR_CACHE_MAX_ENTRIES,
+            PR_CACHE_TTL_MS as i64,
+            Arc::new(move || clock_reader.load(Ordering::SeqCst)),
+        );
+
+        // 1. On `main` (`head == base`): `prepare` flags `head_equals_base` and `create` rejects `HeadEqualsBase`.
+        let prep_main = pr_service
+            .prepare_pull_request(PreparePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+            })
+            .await
+            .unwrap();
+        assert!(!prep_main.ready);
+        assert!(prep_main.head_equals_base);
+        assert_eq!(prep_main.default_base_branch.as_deref(), Some("main"));
+
+        let same_branch_err = pr_service
+            .create_pull_request(CreatePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                base_branch: "main".into(),
+                title: "Invalid self PR".into(),
+                body: String::new(),
+                draft: false,
+            })
+            .await
+            .expect_err("head == base must be rejected");
+        assert!(matches!(
+            same_branch_err,
+            RuntimeError::PullRequest(PullRequestError::HeadEqualsBase)
+        ));
+        assert_eq!(
+            same_branch_err.code(),
+            CommandFailureCode::PullRequestHeadEqualsBase
+        );
+
+        // 2. Feature branch with `pamu-merge-base = origin/release/v1` inherits `release/v1` over `main`.
+        run_git(&work, &["checkout", "-b", "feat/step21-pr"]);
+        run_git(
+            &work,
+            &[
+                "config",
+                "branch.feat/step21-pr.pamu-merge-base",
+                "origin/release/v1",
+            ],
+        );
+        fs::write(work.join("pr.txt"), "changes\n").unwrap();
+        run_git(&work, &["add", "pr.txt"]);
+        run_git(&work, &["commit", "-m", "implement PR service"]);
+
+        // Before push: `prepare` reports `branch_pushed = false, ready = false`.
+        let prep_unpushed = pr_service
+            .prepare_pull_request(PreparePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+            })
+            .await
+            .unwrap();
+        assert!(!prep_unpushed.ready);
+        assert!(!prep_unpushed.branch_pushed);
+        assert_eq!(
+            prep_unpushed.default_base_branch.as_deref(),
+            Some("release/v1")
+        );
+        assert_eq!(prep_unpushed.suggested_title, "implement PR service");
+
+        // Simulate pushed remote-tracking ref for `feat/step21-pr`.
+        run_git(
+            &work,
+            &["update-ref", "refs/remotes/origin/feat/step21-pr", "HEAD"],
+        );
+        let prep_ready = pr_service
+            .prepare_pull_request(PreparePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+            })
+            .await
+            .unwrap();
+        assert!(prep_ready.ready);
+        assert!(prep_ready.branch_pushed);
+        assert!(!prep_ready.head_equals_base);
+        assert_eq!(prep_ready.gh_version.as_deref(), Some("2.67.0"));
+        assert_eq!(prep_ready.gh_account.as_deref(), Some("buktal"));
+
+        // 3. Create two threads to test PR <-> thread auto-linking and reverse lookup.
+        let thread_a = services
+            .runtime
+            .create_thread(CreateThread {
+                workspace: work.clone(),
+                worktree_path: None,
+                worktree_branch: None,
+                worktree_strategy: None,
+                provider: ProviderSettings::new("pr-test-provider"),
+                instance_id: None,
+                model_id: None,
+                reasoning_effort: None,
+                permission_mode: None,
+            })
+            .await
+            .unwrap();
+        services
+            .runtime
+            .rename_thread(thread_a.id, "Thread A (Creator)".into())
+            .await
+            .unwrap();
+        let thread_b = services
+            .runtime
+            .create_thread(CreateThread {
+                workspace: work.clone(),
+                worktree_path: None,
+                worktree_branch: None,
+                worktree_strategy: None,
+                provider: ProviderSettings::new("pr-test-provider"),
+                instance_id: None,
+                model_id: None,
+                reasoning_effort: None,
+                permission_mode: None,
+            })
+            .await
+            .unwrap();
+        services
+            .runtime
+            .rename_thread(thread_b.id, "Thread B (Discoverer)".into())
+            .await
+            .unwrap();
+
+        // 4. Create PR with a synchronization gate to prove `active_git_deliveries` blocks exit while in flight.
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        *fake_provider.block_create.lock().unwrap() =
+            Some((Arc::clone(&entered), Arc::clone(&release)));
+
+        let service_for_create = pr_service.clone();
+        let create_task = tokio::spawn(async move {
+            service_for_create
+                .create_pull_request(CreatePullRequestRequest {
+                    workspace_id: ws.id,
+                    worktree_path: None,
+                    thread_id: Some(thread_a.id),
+                    base_branch: "release/v1".into(),
+                    title: "Implement PR service".into(),
+                    body: "Body text".into(),
+                    draft: true,
+                })
+                .await
+        });
+
+        tokio::time::timeout(Duration::from_secs(3), entered.notified())
+            .await
+            .expect("provider create should enter");
+        let mid_summary = services.runtime.exit_summary().await;
+        assert_eq!(mid_summary.active_git_deliveries.len(), 1);
+        assert_eq!(
+            mid_summary.active_git_deliveries[0].kind,
+            GitDeliveryKind::CreatePullRequest
+        );
+        assert!(mid_summary.has_pending_work());
+
+        release.notify_one();
+        *fake_provider.block_create.lock().unwrap() = None;
+        let created = create_task.await.unwrap().unwrap();
+        assert_eq!(created.outcome, CreatePullRequestOutcome::Created);
+        assert_eq!(created.pull_request.number, 88);
+        assert!(created.pull_request.is_draft);
+        assert_eq!(fake_provider.create_calls.load(Ordering::SeqCst), 1);
+        assert!(
+            services
+                .runtime
+                .exit_summary()
+                .await
+                .active_git_deliveries
+                .is_empty()
+        );
+
+        // 5. Re-invoking `create_pull_request` on the same branch returns `OpenedExisting` without calling create again.
+        let reused = pr_service
+            .create_pull_request(CreatePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: Some(thread_a.id),
+                base_branch: "release/v1".into(),
+                title: "Duplicate attempt".into(),
+                body: String::new(),
+                draft: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(reused.outcome, CreatePullRequestOutcome::OpenedExisting);
+        assert_eq!(reused.pull_request.number, 88);
+        assert_eq!(fake_provider.create_calls.load(Ordering::SeqCst), 1);
+
+        // 6. `get_branch_pull_request` fetches once, serves cached hit within 60s, and auto-links `thread_b`.
+        let first_status = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: Some(thread_b.id),
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(first_status.available);
+        assert!(!first_status.from_cache);
+        assert_eq!(first_status.pull_request.as_ref().unwrap().number, 88);
+        assert_eq!(fake_provider.find_branch_calls.load(Ordering::SeqCst), 1);
+
+        clock_ms.fetch_add(20_000, Ordering::SeqCst);
+        let cached_status = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: Some(thread_b.id),
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(cached_status.from_cache);
+        assert_eq!(fake_provider.find_branch_calls.load(Ordering::SeqCst), 1);
+
+        // 7. Thread links + reverse lookup + deleted thread exclusion.
+        let thread_a_links = pr_service
+            .list_thread_pull_requests(thread_a.id)
+            .await
+            .unwrap();
+        assert_eq!(thread_a_links.len(), 1);
+        assert_eq!(thread_a_links[0].source, PullRequestLinkSource::Created);
+
+        let linked_threads = pr_service
+            .list_pull_request_linked_threads(PullRequestLinkedThreadsRequest {
+                workspace_id: Some(ws.id),
+                host: "github.com".into(),
+                repository_key: "Buktal/pamu".into(),
+                pr_number: 88,
+            })
+            .await
+            .unwrap();
+        assert_eq!(linked_threads.len(), 2);
+
+        services.runtime.delete_thread(thread_b.id).await.unwrap();
+        let after_delete = pr_service
+            .list_pull_request_linked_threads(PullRequestLinkedThreadsRequest {
+                workspace_id: Some(ws.id),
+                host: "github.com".into(),
+                repository_key: "Buktal/pamu".into(),
+                pr_number: 88,
+            })
+            .await
+            .unwrap();
+        assert_eq!(after_delete.len(), 1);
+        assert_eq!(after_delete[0].thread_id, thread_a.id);
+
+        // 8. Provider failure enters backoff; non-force returns cached backoff; `force_refresh` bypasses backoff.
+        *fake_provider.branch_pr_result.lock().unwrap() = Err("timeout");
+        clock_ms.fetch_add(PR_CACHE_TTL_MS as i64, Ordering::SeqCst);
+        let failed = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(!failed.available);
+        assert_eq!(
+            failed.unavailable_reason,
+            Some(PullRequestUnavailableReason::GhTimeout)
+        );
+        assert_eq!(failed.retry_after_ms, Some(PR_FAILURE_BACKOFF_BASE_MS));
+        let calls_after_fail = fake_provider.find_branch_calls.load(Ordering::SeqCst);
+
+        clock_ms.fetch_add(10_000, Ordering::SeqCst);
+        let backoff_hit = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(backoff_hit.from_cache);
+        assert_eq!(backoff_hit.retry_after_ms, Some(50_000));
+        assert_eq!(
+            fake_provider.find_branch_calls.load(Ordering::SeqCst),
+            calls_after_fail
+        );
+
+        // Recovery via `force_refresh` bypasses active backoff.
+        *fake_provider.branch_pr_result.lock().unwrap() = Ok(Some(sample_snapshot(
+            88,
+            "feat/step21-pr",
+            "release/v1",
+            false,
+        )));
+        let recovered = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: true,
+            })
+            .await
+            .unwrap();
+        assert!(recovered.available);
+        assert!(!recovered.from_cache);
+        assert_eq!(
+            fake_provider.find_branch_calls.load(Ordering::SeqCst),
+            calls_after_fail + 1
+        );
+
+        // 9. Non-GitHub remote (GitLab) returns `UnsupportedHost` with browser `compare_url`.
+        let (_gl_root, gl_work) = setup_github_repo("https://gitlab.com/org/demo.git");
+        run_git(&gl_work, &["checkout", "-b", "feat/gitlab"]);
+        let gl_ws = services.runtime.register_workspace(gl_work).await.unwrap();
+        let gl_status = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: gl_ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(!gl_status.available);
+        assert_eq!(
+            gl_status.unavailable_reason,
+            Some(PullRequestUnavailableReason::UnsupportedHost)
+        );
+        assert_eq!(gl_status.forge_kind, PullRequestForgeKind::GitLab);
+        assert!(
+            gl_status
+                .compare_url
+                .as_deref()
+                .is_some_and(|url| url.contains("gitlab.com/org/demo/-/merge_requests/new"))
+        );
+
+        // 10. Verify `GhNotInstalled` and `GhUnauthenticated` diagnostics in `prepare_pull_request`.
+        *fake_provider.auth_probe.lock().unwrap() = ProviderAuthProbe {
+            installed: false,
+            version: None,
+            authenticated: false,
+            account: None,
+            claimed_hosts: Vec::new(),
+        };
+        let prep_no_gh = pr_service
+            .prepare_pull_request(PreparePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+            })
+            .await
+            .unwrap();
+        assert!(!prep_no_gh.ready);
+        assert_eq!(
+            prep_no_gh.unavailable_reason,
+            Some(PullRequestUnavailableReason::GhNotInstalled)
+        );
+
+        *fake_provider.auth_probe.lock().unwrap() = ProviderAuthProbe {
+            installed: true,
+            version: Some("2.67.0".into()),
+            authenticated: false,
+            account: None,
+            claimed_hosts: Vec::new(),
+        };
+        let prep_unauth = pr_service
+            .prepare_pull_request(PreparePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+            })
+            .await
+            .unwrap();
+        assert!(!prep_unauth.ready);
+        assert_eq!(
+            prep_unauth.unavailable_reason,
+            Some(PullRequestUnavailableReason::GhUnauthenticated)
+        );
+
+        // 11. Verify concurrent duplicate race ("already exists") falls back to `OpenedExisting`.
+        *fake_provider.open_pr.lock().unwrap() = None;
+        *fake_provider.create_error.lock().unwrap() = Some("already_exists");
+        let raced = pr_service
+            .create_pull_request(CreatePullRequestRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: Some(thread_a.id),
+                base_branch: "release/v1".into(),
+                title: "Race test".into(),
+                body: String::new(),
+                draft: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(raced.outcome, CreatePullRequestOutcome::OpenedExisting);
+        assert_eq!(raced.pull_request.number, 77);
+    }
+}

@@ -57,6 +57,17 @@ pub trait PullRequestProvider: Send + Sync {
         head_branch: &'a str,
     ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>>;
 
+    /// Finds the most relevant pull request for `(host, repository_key, head_branch)`,
+    /// preferring an open PR and falling back to the most recently updated merged or closed PR.
+    fn find_branch_pull_request<'a>(
+        &'a self,
+        host: &'a str,
+        repository_key: &'a str,
+        head_branch: &'a str,
+    ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>> {
+        self.find_open_pull_request(host, repository_key, head_branch)
+    }
+
     /// Fetches full details, reviews, and deduplicated checks for pull request `#pr_number`.
     fn view_pull_request<'a>(
         &'a self,

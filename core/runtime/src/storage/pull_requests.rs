@@ -26,7 +26,6 @@ impl Store {
     /// Upserts one thread-to-pull-request association while enforcing the per-thread cap of 16 links.
     /// When a thread already holds 16 links, evicts the oldest `closed` or `merged` record; if all 16
     /// links remain `open`, rejects the insertion with `PullRequestError::ThreadPullRequestLimitReached`.
-    #[allow(dead_code)]
     pub(crate) fn upsert_thread_pull_request(
         &mut self,
         record: &ThreadPullRequestLink,
@@ -144,7 +143,6 @@ impl Store {
     }
 
     /// Lists all pull requests linked to `thread_id`, ordered most recently updated first.
-    #[allow(dead_code)]
     pub(crate) fn list_thread_pull_requests(
         &self,
         thread_id: Uuid,
@@ -161,7 +159,6 @@ impl Store {
 
     /// Reverse-looks up all non-deleted local threads linked to `(host, repository_key, pr_number)`,
     /// optionally scoped to `workspace_id`, ordered most recently updated first.
-    #[allow(dead_code)]
     pub(crate) fn list_pull_request_linked_threads(
         &self,
         workspace_id: Option<Uuid>,

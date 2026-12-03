@@ -99,6 +99,15 @@ impl AgentRuntime {
             .map(|provider| provider.active_checkpoint_restores())
             .unwrap_or_default();
 
+        let active_git_deliveries = self
+            .inner
+            .git_delivery_exit_provider
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(|provider| provider.active_git_deliveries())
+            .unwrap_or_default();
+
         RuntimeExitSummary {
             shutting_down,
             active_turns,
@@ -106,7 +115,7 @@ impl AgentRuntime {
             unsaved_files: Vec::new(),
             active_worktree_creations,
             active_checkpoint_restores,
-            active_git_deliveries: Vec::new(),
+            active_git_deliveries,
         }
     }
 

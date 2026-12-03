@@ -201,6 +201,7 @@ impl AgentRuntime {
             )),
             worktree_exit_provider: StdRwLock::new(None),
             checkpoint_exit_provider: StdRwLock::new(None),
+            git_delivery_exit_provider: StdRwLock::new(None),
             checkpoint_hook: StdRwLock::new(None),
             reconciled_turns,
             streaming: options.streaming,

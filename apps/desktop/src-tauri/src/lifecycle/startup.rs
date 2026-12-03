@@ -284,6 +284,7 @@ fn create_main_window(
     app.manage(services.runtime);
     app.manage(services.terminals);
     app.manage(services.git);
+    app.manage(services.pull_requests);
     app.manage(services.workspace_files);
     app.manage(services.attachments);
     app.manage(services.worktrees);

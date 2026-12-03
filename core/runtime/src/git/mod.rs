@@ -7,6 +7,8 @@ pub(crate) mod cli;
 mod commit;
 mod diff;
 pub mod lease;
+pub(crate) mod remote;
+pub(crate) mod remote_push;
 pub(crate) mod remote_status;
 mod repo_cache;
 mod status;
@@ -27,7 +29,11 @@ use tokio::sync::{Mutex, OwnedMutexGuard, broadcast};
 use uuid::Uuid;
 
 use crate::{
-    RuntimeError,
+    GitError, RuntimeError,
+    pull_requests::{
+        ActiveGitDeliveryRegistry, GitPushBranchRequest, GitPushBranchResult, GitPushPreview,
+        GitPushPreviewRequest,
+    },
     workspace::{ExecutionRoot, ResolvedExecutionRoot, WorkspaceRoots},
 };
 
@@ -36,6 +42,7 @@ pub use self::lease::{
     ExternalLeaseReleaser, ExternalWriteLeaseGuard, GitWriteLeaseGate, LeaseAcquireFuture,
     LeaseBoolFuture, LeaseCheckFuture, LeaseReleaseFuture,
 };
+pub use self::remote_push::{GitPushBounds, classify_git_push_failure};
 pub use self::types::{
     GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBranchListResult,
     GitBranchMutationKind, GitBranchMutationResult, GitChangeEntry, GitChangeKind, GitChangedEvent,
@@ -51,6 +58,9 @@ pub(crate) const GIT_EVENT_CAPACITY: usize = 64;
 pub(crate) type WorktreeBranchSyncHook =
     Arc<dyn Fn(PathBuf, Option<String>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
+/// Sync callback notified with `(raw_remote_url, target_branch)` after a controlled push succeeds.
+pub(crate) type PushSucceededHook = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
 /// Builds the runtime error reported when a blocking Git task panics or is cancelled before completing.
 fn task_failed(task: &'static str) -> RuntimeError {
     RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(task)))
@@ -61,9 +71,12 @@ struct GitServiceInner {
     cli: Arc<GitCli>,
     workspace_roots: WorkspaceRoots,
     write_lease_gate: Arc<dyn GitWriteLeaseGate>,
+    delivery_registry: Arc<ActiveGitDeliveryRegistry>,
+    push_bounds: StdRwLock<GitPushBounds>,
     repo_write_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     events_tx: broadcast::Sender<GitChangedEvent>,
     branch_sync_hook: Arc<StdRwLock<Option<WorktreeBranchSyncHook>>>,
+    push_succeeded_hook: StdRwLock<Option<PushSucceededHook>>,
     watcher: GitMetadataWatcher,
 }
 
@@ -80,11 +93,28 @@ impl GitService {
         Self::with_write_lease_gate(policy, workspace_roots, Arc::new(NoopWriteLeaseGate))
     }
 
-    /// Creates a `GitService` coordinated with an external `GitWriteLeaseGate` (used by `RuntimeServices`).
+    /// Creates a `GitService` coordinated with an external `GitWriteLeaseGate`.
     pub fn with_write_lease_gate(
         policy: GitBinaryPolicy,
         workspace_roots: WorkspaceRoots,
         write_lease_gate: Arc<dyn GitWriteLeaseGate>,
+    ) -> Self {
+        Self::with_delivery_registry(
+            policy,
+            workspace_roots,
+            write_lease_gate,
+            Arc::new(ActiveGitDeliveryRegistry::default()),
+            GitPushBounds::default(),
+        )
+    }
+
+    /// Creates a `GitService` coordinated with a shared `ActiveGitDeliveryRegistry` and explicit push bounds.
+    pub(crate) fn with_delivery_registry(
+        policy: GitBinaryPolicy,
+        workspace_roots: WorkspaceRoots,
+        write_lease_gate: Arc<dyn GitWriteLeaseGate>,
+        delivery_registry: Arc<ActiveGitDeliveryRegistry>,
+        push_bounds: GitPushBounds,
     ) -> Self {
         let (events_tx, _) = broadcast::channel(GIT_EVENT_CAPACITY);
         let branch_sync_hook = Arc::new(StdRwLock::new(None));
@@ -94,12 +124,33 @@ impl GitService {
                 cli: Arc::new(GitCli::new(policy)),
                 workspace_roots,
                 write_lease_gate,
+                delivery_registry,
+                push_bounds: StdRwLock::new(push_bounds),
                 repo_write_locks: Mutex::new(HashMap::new()),
                 events_tx,
                 branch_sync_hook,
+                push_succeeded_hook: StdRwLock::new(None),
                 watcher,
             }),
         }
+    }
+
+    /// Overrides timeout and per-stream output bounds used by `push_git_branch`.
+    pub fn set_push_bounds(&self, bounds: GitPushBounds) {
+        *self
+            .inner
+            .push_bounds
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = bounds;
+    }
+
+    /// Registers a callback invoked after a controlled push succeeds so PR caches can invalidate.
+    pub(crate) fn set_push_succeeded_hook(&self, hook: PushSucceededHook) {
+        *self
+            .inner
+            .push_succeeded_hook
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(hook);
     }
 
     /// Registers an async callback synchronizing thread `worktree_branch` records when a worktree changes branches.
@@ -111,7 +162,13 @@ impl GitService {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(hook);
     }
 
-    /// Returns a weak async shutdown callback stopping any active metadata watcher without creating a strong cycle.
+    /// Returns the shared active remote delivery registry coordinating push/PR exit barriers.
+    pub(crate) fn delivery_registry(&self) -> Arc<ActiveGitDeliveryRegistry> {
+        Arc::clone(&self.inner.delivery_registry)
+    }
+
+    /// Returns a weak async shutdown callback stopping any active metadata watcher and cancelling
+    /// any in-flight controlled Git pushes without creating a strong reference cycle.
     pub(crate) fn weak_shutdown_callback(
         &self,
     ) -> impl Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static {
@@ -120,6 +177,14 @@ impl GitService {
             let upgraded = weak.upgrade().map(|inner| GitService { inner });
             Box::pin(async move {
                 if let Some(service) = upgraded {
+                    let cancelled = service.inner.delivery_registry.cancel_all();
+                    if cancelled > 0 {
+                        service
+                            .inner
+                            .delivery_registry
+                            .wait_until_drained(std::time::Duration::from_secs(3))
+                            .await;
+                    }
                     service.stop_watcher().await;
                 }
             })
@@ -384,6 +449,145 @@ impl GitService {
                 .await;
         }
         Ok(result)
+    }
+
+    /// Previews target remote, branch mapping, default-branch warning, redacted remote URL,
+    /// and up to 50 pending commits before pushing.
+    pub async fn preview_git_push(
+        &self,
+        request: GitPushPreviewRequest,
+    ) -> Result<GitPushPreview, RuntimeError> {
+        let root = self
+            .inner
+            .workspace_roots
+            .resolve_execution_root(ExecutionRoot::new(
+                request.workspace_id,
+                request.worktree_path,
+            ))
+            .await?;
+        let execution_path = root.execution_path;
+        let remote_override = request.remote_override;
+        self.run_blocking("git preview push task failed", move |cli| {
+            let repo = cli
+                .resolve_repository(&execution_path)
+                .map_err(diff::unavailable_reason_to_error)?;
+            remote::preview_workspace_push(&cli, &repo.repo_root, remote_override.as_deref())
+        })
+        .await
+    }
+
+    /// Executes a controlled non-force Git branch push under an execution-root write lease and
+    /// active-delivery exit barrier, reusing user-native Git/SSH credentials.
+    pub async fn push_git_branch(
+        &self,
+        request: GitPushBranchRequest,
+    ) -> Result<GitPushBranchResult, RuntimeError> {
+        let expected_branch = request.expected_branch.trim().to_string();
+        if expected_branch.is_empty()
+            || expected_branch.starts_with('-')
+            || expected_branch.chars().any(char::is_control)
+        {
+            return Err(RuntimeError::Git(GitError::PushFailed(
+                "Invalid expected branch name for Git push".into(),
+            )));
+        }
+
+        let operation_id = request
+            .operation_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+        let target = ExecutionRoot::new(request.workspace_id, request.worktree_path.clone());
+        let (resolved_root, _repo_guard, lease_guard) = self.acquire_write_lease(target).await?;
+        let bounds = *self
+            .inner
+            .push_bounds
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        let report = remote_push::run_push_for_resolved_root(
+            Arc::clone(&self.inner.cli),
+            Arc::clone(&self.inner.delivery_registry),
+            bounds,
+            &resolved_root,
+            &request,
+            operation_id,
+            &expected_branch,
+        )
+        .await;
+        lease_guard.release().await;
+        let report = report?;
+
+        if let (Some(raw_url), Some(target_branch)) = (
+            report.raw_remote_url.as_deref(),
+            report.target_branch.as_deref(),
+        ) {
+            self.notify_push_succeeded(raw_url, target_branch);
+        }
+        if report.result.ok {
+            let _ = self.inner.events_tx.send(GitChangedEvent {
+                workspace_id: resolved_root.workspace_id,
+                worktree_path: resolved_root.worktree_path,
+                execution_root_key: resolved_root.execution_root_key,
+                repo_root: report.repo_root_str,
+                current_branch: report.result.summary.current_branch.clone(),
+                detached_head: report.result.summary.detached_head,
+                revision: 0,
+            });
+        }
+        Ok(report.result)
+    }
+
+    /// Signals cancellation for an in-flight controlled `git push`, reclaiming its process tree.
+    pub fn cancel_git_push(&self, operation_id: &str) -> bool {
+        self.inner.delivery_registry.cancel(operation_id)
+    }
+
+    /// Collects pure-local Git metadata needed by `PullRequestService` without network I/O.
+    pub(crate) async fn collect_pr_git_context(
+        &self,
+        target: ExecutionRoot,
+    ) -> Result<
+        (
+            ResolvedExecutionRoot,
+            Result<remote::LocalPrGitContext, GitUnavailableReason>,
+        ),
+        RuntimeError,
+    > {
+        let root = self
+            .inner
+            .workspace_roots
+            .resolve_execution_root(target)
+            .await?;
+        let execution_path = root.execution_path.clone();
+        let context = self
+            .run_blocking("git pr context task failed", move |cli| {
+                let repo = match cli.resolve_repository(&execution_path) {
+                    Ok(repo) => repo,
+                    Err(reason) => return Ok(Err(reason)),
+                };
+                Ok(Ok(remote::collect_local_pr_git_context(
+                    &cli,
+                    &repo.repo_root,
+                )?))
+            })
+            .await?;
+        Ok((root, context))
+    }
+
+    /// Invokes the optional post-push cache invalidation hook without holding any lock.
+    fn notify_push_succeeded(&self, raw_remote_url: &str, target_branch: &str) {
+        let hook = self
+            .inner
+            .push_succeeded_hook
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(hook) = hook {
+            hook(raw_remote_url, target_branch);
+        }
     }
 
     /// Invokes the optional worktree branch sync hook without holding any lock across `.await`.

@@ -527,6 +527,53 @@ mod exit_tests {
             ExitRequestDecision::ShutdownImmediately
         );
     }
+
+    // Verifies ExitCoordinator gates exit with Prompt while only remote Git deliveries are in flight.
+    #[test]
+    fn exit_coordinator_blocks_exit_while_git_delivery_in_flight() {
+        let coordinator = ExitCoordinator::default();
+        let delivery = pamu_agent_runtime::pull_requests::ActiveGitDeliverySummary {
+            operation_id: "push-op-1".into(),
+            kind: pamu_agent_runtime::pull_requests::GitDeliveryKind::Push,
+            workspace_id: uuid::Uuid::new_v4(),
+            workspace_name: Some("Pamu".into()),
+            execution_root: r"D:\Project\Pamu".into(),
+            branch_name: Some("feat/remote-delivery".into()),
+            remote_name: Some("origin".into()),
+        };
+
+        let decision = coordinator.evaluate_exit_request(
+            RuntimeExitSummary {
+                shutting_down: false,
+                active_turns: Vec::new(),
+                pending_interactions: Vec::new(),
+                unsaved_files: Vec::new(),
+                active_worktree_creations: Vec::new(),
+                active_checkpoint_restores: Vec::new(),
+                active_git_deliveries: vec![delivery.clone()],
+            },
+            true,
+        );
+        match decision {
+            ExitRequestDecision::Prompt(summary) => {
+                assert!(summary.active_turns.is_empty());
+                assert!(summary.pending_interactions.is_empty());
+                assert!(summary.unsaved_files.is_empty());
+                assert!(summary.active_worktree_creations.is_empty());
+                assert!(summary.active_checkpoint_restores.is_empty());
+                assert_eq!(summary.active_git_deliveries, vec![delivery]);
+            }
+            other => {
+                panic!("expected Prompt for active git delivery, got {other:?}")
+            }
+        }
+
+        coordinator.cancel_prompt();
+        assert_eq!(
+            coordinator.evaluate_exit_request(RuntimeExitSummary::default(), true),
+            ExitRequestDecision::ShutdownImmediately
+        );
+    }
 }
 
 mod local_logs_tests {

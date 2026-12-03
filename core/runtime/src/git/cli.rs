@@ -56,12 +56,34 @@ pub(crate) const HARDENED_GIT_ENV_OVERRIDES: &[(&str, &str)] = &[
     ("GIT_TERMINAL_PROMPT", "0"),
 ];
 
+/// Deterministic locale and pager environment variables for user-initiated remote Git operations
+/// (`git push`) that MUST preserve the user's native SSH agent and credential helper configuration.
+pub(crate) const INTERACTIVE_REMOTE_GIT_ENV_OVERRIDES: &[(&str, &str)] = &[
+    ("GIT_OPTIONAL_LOCKS", "0"),
+    ("GIT_PAGER", "cat"),
+    ("PAGER", "cat"),
+    ("LANGUAGE", "C"),
+    ("LC_ALL", "C"),
+    ("LANG", "C"),
+];
+
 /// Applies Pamu's stripped Git environment variables and non-interactive overrides to an async `Command`.
 pub(crate) fn apply_hardened_git_env_async(command: &mut tokio::process::Command) {
     for var in STRIPPED_GIT_ENV_VARS {
         command.env_remove(var);
     }
     for &(key, value) in HARDENED_GIT_ENV_OVERRIDES {
+        command.env(key, value);
+    }
+}
+
+/// Applies stripped repo-selector env vars and English locale overrides to an async remote `git` `Command`
+/// while intentionally preserving user-native SSH and Git credential helper environment variables.
+pub(crate) fn apply_interactive_remote_git_env_async(command: &mut tokio::process::Command) {
+    for var in STRIPPED_GIT_ENV_VARS {
+        command.env_remove(var);
+    }
+    for &(key, value) in INTERACTIVE_REMOTE_GIT_ENV_OVERRIDES {
         command.env(key, value);
     }
 }
@@ -151,6 +173,24 @@ impl GitCli {
             return None;
         }
         self.cached_binary.get_or_init(discover_git_binary).clone()
+    }
+
+    /// Invalidates cached repository geometries matching `repo_root` so subsequent status checks refresh cleanly.
+    pub(crate) fn invalidate_repo_cache(&self, repo_root: &Path) {
+        let canonical = dunce::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+        let mut cache = self
+            .repo_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let matching_keys: Vec<PathBuf> = cache
+            .entries
+            .iter()
+            .filter(|(ws, repo)| *ws == &canonical || repo.repo_root == canonical)
+            .map(|(ws, _)| ws.clone())
+            .collect();
+        for key in matching_keys {
+            cache.remove(&key);
+        }
     }
 
     /// Resolves repository root, subdirectory prefix, `gitDir`, and `gitCommonDir` for `workspace_path`.

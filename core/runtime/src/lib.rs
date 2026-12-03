@@ -52,7 +52,9 @@ pub use error::{
     AttachmentError, CheckpointError, GitError, PullRequestError, RuntimeCoreError, RuntimeError,
     StorageError, TerminalError, WorkspaceFileError, WorktreeError,
 };
-pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, GitService};
+pub use git::{
+    GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, GitPushBounds, GitService,
+};
 pub use host_contracts::updater;
 pub use host_contracts::updater::{
     AUTO_UPDATE_STARTUP_DELAY_MS, DEFAULT_RELEASES_PAGE_URL, DEFAULT_UPDATE_ENDPOINT,
@@ -62,8 +64,9 @@ pub use host_contracts::{CommandFailureCode, CommandFailureEnvelope};
 pub use model::MAX_UNSAVED_EXIT_BUFFERS;
 pub use pull_requests::{
     GH_CLI_MAX_CONCURRENCY, GH_CLI_TIMEOUT_MS, GIT_PUSH_MAX_OUTPUT_BYTES,
-    GIT_PUSH_PREVIEW_MAX_COMMITS, GIT_PUSH_TIMEOUT_MS, MAX_PULL_REQUESTS_PER_THREAD,
-    PR_CACHE_MAX_ENTRIES, PR_CACHE_TTL_MS,
+    GIT_PUSH_PREVIEW_MAX_COMMITS, GIT_PUSH_TIMEOUT_MS, GitHubCliProvider,
+    MAX_PULL_REQUESTS_PER_THREAD, PR_CACHE_MAX_ENTRIES, PR_CACHE_TTL_MS, PullRequestProvider,
+    PullRequestService,
 };
 pub use redaction::{
     REDACTED_MARKER, is_sensitive_key, redact_absolute_paths, redact_secrets,

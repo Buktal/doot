@@ -559,3 +559,558 @@ mod remote_status_tests {
         assert_eq!(feat_snap.summary.default_branch.as_deref(), Some("main"));
     }
 }
+
+mod remote_push_tests {
+    use std::{
+        fs,
+        path::Path,
+        process::Command,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+
+    use uuid::Uuid;
+
+    use crate::{
+        CommandFailureCode, GitError, RuntimeError, RuntimeServices, RuntimeServicesOptions,
+        git::{
+            GitPushBounds, classify_git_push_failure, remote_push::format_redacted_output_excerpt,
+        },
+        pull_requests::{
+            GIT_PUSH_PREVIEW_MAX_COMMITS, GitDeliveryKind, GitPushBranchRequest,
+            GitPushFailureKind, GitPushPreviewRequest,
+        },
+    };
+
+    /// Runs a host `git` command in `dir` and panics with stderr on failure.
+    fn run_git(dir: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .expect("spawn git");
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// Initializes a temporary bare remote + working repository with an initial pushed `main` branch.
+    fn setup_repo_with_bare_remote() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf)
+    {
+        let root = tempfile::tempdir().unwrap();
+        let bare = root.path().join("origin.git");
+        let work = root.path().join("work");
+        fs::create_dir_all(&bare).unwrap();
+        fs::create_dir_all(&work).unwrap();
+
+        run_git(&bare, &["init", "--bare", "-b", "main"]);
+        run_git(&work, &["init", "-b", "main"]);
+        run_git(&work, &["config", "user.name", "Pamu Tester"]);
+        run_git(&work, &["config", "user.email", "tester@pamu.local"]);
+
+        fs::write(work.join("README.md"), "init\n").unwrap();
+        run_git(&work, &["add", "."]);
+        run_git(&work, &["commit", "-m", "initial commit"]);
+        run_git(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        run_git(&work, &["push", "-u", "origin", "main"]);
+        run_git(
+            &work,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
+
+        (root, bare, work)
+    }
+
+    /// Opens `RuntimeServices` in `dir` and registers `work` as a workspace, returning `(services, workspace_id)`.
+    async fn open_services_with_workspace(dir: &Path, work: &Path) -> (RuntimeServices, Uuid) {
+        let services = RuntimeServices::open_with_options(
+            &dir.join("agent.sqlite3"),
+            [],
+            RuntimeServicesOptions::default(),
+        )
+        .unwrap();
+        let ws = services
+            .runtime
+            .register_workspace(work.to_path_buf())
+            .await
+            .unwrap();
+        (services, ws.id)
+    }
+
+    /// Verifies remote push resolution precedence (`pushRemote` -> `pushDefault` -> `branch.<n>.remote` -> `origin` -> first),
+    /// `remote_override`, alias guard preventing pushes to `origin/main`, and embedded URL credential redaction.
+    #[tokio::test]
+    async fn preview_honors_remote_precedence_alias_guard_and_redacts_credentials() {
+        let (root, _bare, work) = setup_repo_with_bare_remote();
+        run_git(
+            &work,
+            &[
+                "remote",
+                "add",
+                "fork",
+                "https://alice:top_secret_pat@github.com/alice/pamu.git",
+            ],
+        );
+        run_git(
+            &work,
+            &[
+                "remote",
+                "add",
+                "backup",
+                "https://ghp_backup_token@github.com/backup/pamu.git",
+            ],
+        );
+        // Create a feature branch tracking `origin/main` (alias upstream trap).
+        run_git(
+            &work,
+            &["checkout", "-b", "feat/safe-push", "--track", "origin/main"],
+        );
+        fs::write(work.join("feature.txt"), "hello\n").unwrap();
+        run_git(&work, &["add", "feature.txt"]);
+        run_git(&work, &["commit", "-m", "add feature"]);
+
+        let (services, ws_id) = open_services_with_workspace(root.path(), &work).await;
+
+        // 1. Default precedence picks `origin` (`branch.<n>.remote`), guards against `origin/main` alias.
+        let p_origin = services
+            .git
+            .preview_git_push(GitPushPreviewRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                remote_override: None,
+            })
+            .await
+            .unwrap();
+        assert!(p_origin.available);
+        assert_eq!(p_origin.remote_name.as_deref(), Some("origin"));
+        assert_eq!(p_origin.local_branch.as_deref(), Some("feat/safe-push"));
+        assert_eq!(p_origin.target_branch.as_deref(), Some("feat/safe-push"));
+        assert!(p_origin.set_upstream);
+        assert!(!p_origin.is_default_branch);
+        assert_eq!(p_origin.ahead_count, 1);
+
+        // 2. `remote.pushDefault` overrides `branch.<n>.remote` and redacts embedded credentials.
+        run_git(&work, &["config", "remote.pushDefault", "backup"]);
+        let p_default = services
+            .git
+            .preview_git_push(GitPushPreviewRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                remote_override: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(p_default.remote_name.as_deref(), Some("backup"));
+        let backup_url = p_default.remote_url.as_deref().unwrap();
+        assert!(!backup_url.contains("ghp_backup_token"));
+        assert_eq!(backup_url, "https://[REDACTED]@github.com/backup/pamu.git");
+
+        // 3. `branch.<n>.pushRemote` beats `remote.pushDefault`.
+        run_git(
+            &work,
+            &["config", "branch.feat/safe-push.pushRemote", "fork"],
+        );
+        let p_push_remote = services
+            .git
+            .preview_git_push(GitPushPreviewRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                remote_override: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(p_push_remote.remote_name.as_deref(), Some("fork"));
+        let fork_url = p_push_remote.remote_url.as_deref().unwrap();
+        assert!(!fork_url.contains("top_secret_pat"));
+        assert_eq!(fork_url, "https://[REDACTED]@github.com/alice/pamu.git");
+
+        // 4. Explicit `remote_override` beats configured precedence.
+        let p_override = services
+            .git
+            .preview_git_push(GitPushPreviewRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                remote_override: Some("origin".into()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(p_override.remote_name.as_deref(), Some("origin"));
+    }
+
+    /// Verifies 50 vs 51 pending commits boundary in `preview_git_push`.
+    #[tokio::test]
+    async fn preview_truncates_pending_commits_at_50_boundary() {
+        let (root, _bare, work) = setup_repo_with_bare_remote();
+        run_git(&work, &["checkout", "-b", "feat/many-commits"]);
+
+        for i in 1..=GIT_PUSH_PREVIEW_MAX_COMMITS {
+            run_git(
+                &work,
+                &["commit", "--allow-empty", "-m", &format!("commit #{i}")],
+            );
+        }
+
+        let (services, ws_id) = open_services_with_workspace(root.path(), &work).await;
+
+        // Exactly 50 commits: at ceiling, NOT truncated.
+        let at_cap = services
+            .git
+            .preview_git_push(GitPushPreviewRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                remote_override: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(at_cap.ahead_count, GIT_PUSH_PREVIEW_MAX_COMMITS as u32);
+        assert_eq!(at_cap.commits.len(), GIT_PUSH_PREVIEW_MAX_COMMITS);
+        assert!(!at_cap.commits_truncated);
+
+        // 51 commits: over ceiling, truncated to 50 with accurate `ahead_count = 51`.
+        run_git(&work, &["commit", "--allow-empty", "-m", "commit #51"]);
+        let over_cap = services
+            .git
+            .preview_git_push(GitPushPreviewRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                remote_override: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            over_cap.ahead_count,
+            (GIT_PUSH_PREVIEW_MAX_COMMITS + 1) as u32
+        );
+        assert_eq!(over_cap.commits.len(), GIT_PUSH_PREVIEW_MAX_COMMITS);
+        assert!(over_cap.commits_truncated);
+        assert_eq!(over_cap.commits[0].subject, "commit #51");
+    }
+
+    /// Verifies real bare-remote first publish (`--set-upstream`), default-branch confirmation gate,
+    /// `non-fast-forward` rejection, and post-push invalidation callback.
+    #[tokio::test]
+    async fn push_real_bare_remote_enforces_default_branch_gate_and_classifies_non_fast_forward() {
+        let (root, bare, work) = setup_repo_with_bare_remote();
+        let (services, ws_id) = open_services_with_workspace(root.path(), &work).await;
+        let invalidated = Arc::new(AtomicUsize::new(0));
+        let invalidated_hook = Arc::clone(&invalidated);
+        services.git.set_push_succeeded_hook(Arc::new(move |_, _| {
+            invalidated_hook.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        // 1. Default branch push without confirmation MUST be rejected.
+        fs::write(work.join("main.txt"), "direct\n").unwrap();
+        run_git(&work, &["add", "main.txt"]);
+        run_git(&work, &["commit", "-m", "main change"]);
+
+        let denied = services
+            .git
+            .push_git_branch(GitPushBranchRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                operation_id: None,
+                expected_branch: "main".into(),
+                remote_name: None,
+                set_upstream: false,
+                confirm_default_branch: false,
+            })
+            .await
+            .expect_err("default branch push must require confirmation");
+        assert!(matches!(
+            denied,
+            RuntimeError::Git(GitError::PushDefaultBranchConfirmationRequired)
+        ));
+        assert_eq!(
+            denied.code(),
+            CommandFailureCode::GitPushDefaultBranchConfirmationRequired
+        );
+
+        // 2. First publish of a feature branch with `--set-upstream` succeeds and updates bare remote.
+        run_git(&work, &["checkout", "-b", "feat/delivery"]);
+        let published = services
+            .git
+            .push_git_branch(GitPushBranchRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                operation_id: Some("op-publish-1".into()),
+                expected_branch: "feat/delivery".into(),
+                remote_name: None,
+                set_upstream: true,
+                confirm_default_branch: false,
+            })
+            .await
+            .unwrap();
+        assert!(published.ok);
+        assert_eq!(published.operation_id, "op-publish-1");
+        assert_eq!(
+            published.upstream_branch.as_deref(),
+            Some("origin/feat/delivery")
+        );
+        assert_eq!(published.summary.ahead_count, 0);
+        assert_eq!(invalidated.load(Ordering::SeqCst), 1);
+
+        // 3. Advance the bare remote from a second clone so `work` becomes non-fast-forward.
+        let other = root.path().join("other");
+        run_git(
+            root.path(),
+            &[
+                "clone",
+                "-b",
+                "feat/delivery",
+                bare.to_str().unwrap(),
+                other.to_str().unwrap(),
+            ],
+        );
+        run_git(&other, &["config", "user.name", "Other Dev"]);
+        run_git(&other, &["config", "user.email", "other@pamu.local"]);
+        fs::write(other.join("remote_ahead.txt"), "remote\n").unwrap();
+        run_git(&other, &["add", "remote_ahead.txt"]);
+        run_git(&other, &["commit", "-m", "remote ahead commit"]);
+        run_git(&other, &["push", "origin", "feat/delivery"]);
+
+        fs::write(work.join("local_diverged.txt"), "local\n").unwrap();
+        run_git(&work, &["add", "local_diverged.txt"]);
+        run_git(&work, &["commit", "-m", "local diverged commit"]);
+
+        let rejected = services
+            .git
+            .push_git_branch(GitPushBranchRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                operation_id: None,
+                expected_branch: "feat/delivery".into(),
+                remote_name: None,
+                set_upstream: false,
+                confirm_default_branch: false,
+            })
+            .await
+            .unwrap();
+        assert!(!rejected.ok);
+        assert_eq!(
+            rejected.failure_kind,
+            Some(GitPushFailureKind::NonFastForward)
+        );
+        assert_eq!(invalidated.load(Ordering::SeqCst), 1);
+    }
+
+    /// Verifies `classify_git_push_failure` and `format_redacted_output_excerpt` across all failure
+    /// categories without leaking embedded URL tokens or passwords.
+    #[test]
+    fn classifies_push_stderr_without_credential_leakage() {
+        let auth_stderr = "remote: Invalid username or token.\nfatal: Authentication failed for 'https://x-access-token:ghp_SuperSecret999@github.com/Buktal/pamu.git/'";
+        assert_eq!(
+            classify_git_push_failure(auth_stderr).0,
+            GitPushFailureKind::AuthFailed
+        );
+        let excerpt = format_redacted_output_excerpt("", auth_stderr).unwrap();
+        assert!(!excerpt.contains("ghp_SuperSecret999"));
+        assert!(excerpt.contains("https://[REDACTED]@github.com/Buktal/pamu.git/"));
+
+        assert_eq!(
+            classify_git_push_failure(
+                "Host key verification failed.\nfatal: Could not read from remote repository."
+            )
+            .0,
+            GitPushFailureKind::HostKeyUnverified
+        );
+        assert_eq!(
+            classify_git_push_failure(
+                "remote: Permission to Buktal/pamu.git denied to bob.\nfatal: unable to access 'https://github.com/Buktal/pamu.git/': The requested URL returned error: 403"
+            )
+            .0,
+            GitPushFailureKind::PermissionDenied
+        );
+        assert_eq!(
+            classify_git_push_failure(
+                " ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'origin'"
+            )
+            .0,
+            GitPushFailureKind::NonFastForward
+        );
+        assert_eq!(
+            classify_git_push_failure(
+                " ! [remote rejected] main -> main (protected branch hook declined)\nerror: failed to push some refs to 'origin'"
+            )
+            .0,
+            GitPushFailureKind::RemoteRejected
+        );
+        assert_eq!(
+            classify_git_push_failure(
+                "fatal: unable to access 'https://github.com/Buktal/pamu.git/': Could not resolve host: github.com"
+            )
+            .0,
+            GitPushFailureKind::RemoteUnreachable
+        );
+        assert_eq!(
+            classify_git_push_failure(
+                "lint failed in pre-push check\nerror: failed to push some refs to 'origin'"
+            )
+            .0,
+            GitPushFailureKind::HookFailed
+        );
+    }
+
+    /// Verifies a slow `pre-push` hook registers in `RuntimeExitSummary.active_git_deliveries`,
+    /// can be cancelled via `cancel_git_push` (reclaiming its process tree), and also honors output bounds.
+    #[tokio::test]
+    async fn cancels_slow_pre_push_hook_tracks_exit_barrier_and_truncates_output_cap() {
+        let (root, _bare, work) = setup_repo_with_bare_remote();
+        run_git(&work, &["checkout", "-b", "feat/slow-hook"]);
+        run_git(&work, &["commit", "--allow-empty", "-m", "trigger hook"]);
+
+        // Install a slow `pre-push` hook that sleeps 20s unless killed.
+        let hooks_dir = work.join(".git").join("hooks");
+        fs::create_dir_all(&hooks_dir).unwrap();
+        let hook_path = hooks_dir.join("pre-push");
+        fs::write(&hook_path, "#!/bin/sh\necho hook-running >&2\nsleep 20\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let (services, ws_id) = open_services_with_workspace(root.path(), &work).await;
+        let git_for_push = services.git.clone();
+        let op_id = "op-slow-hook-cancel".to_string();
+        let push_handle = tokio::spawn(async move {
+            git_for_push
+                .push_git_branch(GitPushBranchRequest {
+                    workspace_id: ws_id,
+                    worktree_path: None,
+                    operation_id: Some(op_id),
+                    expected_branch: "feat/slow-hook".into(),
+                    remote_name: None,
+                    set_upstream: true,
+                    confirm_default_branch: false,
+                })
+                .await
+        });
+
+        // Wait until `RuntimeExitSummary.active_git_deliveries` exposes the in-flight push.
+        let mut saw_delivery = false;
+        for _ in 0..80 {
+            let summary = services.runtime.exit_summary().await;
+            if let Some(active) = summary.active_git_deliveries.first() {
+                assert_eq!(active.operation_id, "op-slow-hook-cancel");
+                assert_eq!(active.kind, GitDeliveryKind::Push);
+                assert_eq!(active.branch_name.as_deref(), Some("feat/slow-hook"));
+                assert!(summary.has_pending_work());
+                saw_delivery = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(saw_delivery, "expected active push in exit_summary()");
+
+        assert!(services.git.cancel_git_push("op-slow-hook-cancel"));
+
+        let cancelled = tokio::time::timeout(Duration::from_secs(5), push_handle)
+            .await
+            .expect("cancelled push must terminate promptly")
+            .unwrap()
+            .unwrap();
+        assert!(!cancelled.ok);
+        assert_eq!(cancelled.failure_kind, Some(GitPushFailureKind::Cancelled));
+        assert!(
+            services
+                .runtime
+                .exit_summary()
+                .await
+                .active_git_deliveries
+                .is_empty()
+        );
+
+        // Replace hook with a noisy failing hook exceeding a tight 64-byte output cap to verify truncation.
+        fs::write(
+            &hook_path,
+            "#!/bin/sh\necho 01234567890123456789012345678901234567890123456789012345678901234567890123456789 >&2\nexit 1\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        services.git.set_push_bounds(GitPushBounds {
+            timeout: Duration::from_secs(15),
+            max_output_bytes: 64,
+        });
+        let noisy = services
+            .git
+            .push_git_branch(GitPushBranchRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                operation_id: None,
+                expected_branch: "feat/slow-hook".into(),
+                remote_name: None,
+                set_upstream: true,
+                confirm_default_branch: false,
+            })
+            .await
+            .unwrap();
+        assert!(!noisy.ok);
+        assert!(noisy.output_truncated);
+
+        // Reinstall slow hook and verify `AgentRuntime::shutdown()` cancels in-flight pushes and drains cleanly.
+        fs::write(&hook_path, "#!/bin/sh\nsleep 20\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let git_for_shutdown = services.git.clone();
+        let shutdown_push = tokio::spawn(async move {
+            git_for_shutdown
+                .push_git_branch(GitPushBranchRequest {
+                    workspace_id: ws_id,
+                    worktree_path: None,
+                    operation_id: Some("op-shutdown-cancel".into()),
+                    expected_branch: "feat/slow-hook".into(),
+                    remote_name: None,
+                    set_upstream: true,
+                    confirm_default_branch: false,
+                })
+                .await
+        });
+
+        let mut saw_second = false;
+        for _ in 0..80 {
+            if !services
+                .runtime
+                .exit_summary()
+                .await
+                .active_git_deliveries
+                .is_empty()
+            {
+                saw_second = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(saw_second, "expected second slow push in exit_summary()");
+
+        let outcome = services.runtime.shutdown().await;
+        assert!(outcome.graceful);
+        let after_shutdown = tokio::time::timeout(Duration::from_secs(5), shutdown_push)
+            .await
+            .expect("shutdown must cancel and reclaim in-flight push promptly")
+            .unwrap()
+            .unwrap();
+        assert!(!after_shutdown.ok);
+        assert_eq!(
+            after_shutdown.failure_kind,
+            Some(GitPushFailureKind::Cancelled)
+        );
+    }
+}

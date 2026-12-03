@@ -5,8 +5,7 @@ use tauri::State;
 use uuid::Uuid;
 
 use pamu_agent_runtime::{
-    CommandFailureCode, ExecutionRoot,
-    diagnostics::stage,
+    ExecutionRoot,
     git::{
         GitBranchListResult, GitBranchMutationResult, GitCommitRequest, GitCommitResult,
         GitDiffResult, GitDiffScope, GitService, GitStatusSnapshot,
@@ -147,36 +146,34 @@ pub async fn agent_git_watch_workspace(
 #[tauri::command]
 pub async fn git_preview_push(
     _main: MainWindow,
-    _request: GitPushPreviewRequest,
+    git: State<'_, GitService>,
+    request: GitPushPreviewRequest,
 ) -> HostResult<GitPushPreview> {
-    Err(HostCommandError::host(
-        CommandFailureCode::HostCommandFailed,
-        stage::RUNTIME,
-        "Remote push engine is not yet wired",
-    ))
+    git.preview_git_push(request)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Executes a controlled non-force Git branch push reusing user-native Git/SSH credentials.
 #[tauri::command]
 pub async fn git_push_branch(
     _main: MainWindow,
-    _request: GitPushBranchRequest,
+    git: State<'_, GitService>,
+    request: GitPushBranchRequest,
 ) -> HostResult<GitPushBranchResult> {
-    Err(HostCommandError::host(
-        CommandFailureCode::HostCommandFailed,
-        stage::RUNTIME,
-        "Remote push engine is not yet wired",
-    ))
+    git.push_git_branch(request)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Cancels an in-flight controlled Git branch push and reclaims its subprocess tree.
 #[tauri::command]
-pub async fn git_cancel_push(_main: MainWindow, _operation_id: String) -> HostResult<bool> {
-    Err(HostCommandError::host(
-        CommandFailureCode::HostCommandFailed,
-        stage::RUNTIME,
-        "Remote push engine is not yet wired",
-    ))
+pub async fn git_cancel_push(
+    _main: MainWindow,
+    git: State<'_, GitService>,
+    operation_id: String,
+) -> HostResult<bool> {
+    Ok(git.cancel_git_push(&operation_id))
 }
 
 crate::define_command_fragment!(
