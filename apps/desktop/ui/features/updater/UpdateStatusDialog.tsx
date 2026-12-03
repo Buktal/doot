@@ -65,7 +65,7 @@ export interface UpdateStatusDialogBodyProps {
   onReportUpdateError: () => void;
 }
 
-// Renders active turns, pending approvals/questions, active worktree creations, and unsaved editor files blocking immediate update restart.
+// Renders active turns, pending approvals/questions, active worktree creations, checkpoint restores, Git deliveries, and unsaved files blocking immediate update restart.
 function UpdateDialogExitConfirmSection({
   confirmation,
 }: {
@@ -78,12 +78,14 @@ function UpdateDialogExitConfirmSection({
     confirmation.summary.activeWorktreeCreations ?? [];
   const activeCheckpointRestores =
     confirmation.summary.activeCheckpointRestores ?? [];
+  const activeGitDeliveries = confirmation.summary.activeGitDeliveries ?? [];
   const unsavedFiles = confirmation.summary.unsavedFiles;
   const hasDetailedItems =
     activeTurns.length > 0 ||
     pendingInteractions.length > 0 ||
     activeWorktreeCreations.length > 0 ||
     activeCheckpointRestores.length > 0 ||
+    activeGitDeliveries.length > 0 ||
     unsavedFiles.length > 0;
 
   return (
@@ -115,6 +117,7 @@ function UpdateDialogExitConfirmSection({
         pendingInteractions={pendingInteractions}
         activeWorktreeCreations={activeWorktreeCreations}
         activeCheckpointRestores={activeCheckpointRestores}
+        activeGitDeliveries={activeGitDeliveries}
         unsavedFiles={unsavedFiles}
       />
     </div>

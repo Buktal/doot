@@ -1,5 +1,5 @@
 /**
- * Narrow facade for local Git workflow dialogs (commit, create branch, switch-assist) and workflow store.
+ * Narrow facade for local Git workflow dialogs (commit, push, create branch, switch-assist) and workflow store.
  */
 export {
   GitBranchSwitchAssistDialog,
@@ -17,7 +17,29 @@ export {
   GitCreateBranchDialogBody,
   type GitCreateBranchDialogBodyProps,
 } from "./GitCreateBranchDialog";
+export {
+  GitPushDialog,
+  GitPushDialogBody,
+  type GitPushDialogBodyProps,
+} from "./GitPushDialog";
 export { GitWorkflowHost } from "./GitWorkflowHost";
+export {
+  type CommitPushPartialState,
+  canCommitAndPush,
+  dispatchOpenPullRequestDialog,
+  evaluatePushSubmitGuard,
+  formatPushFailureDetails,
+  type GitPushFailureState,
+  isOpenPullRequest,
+  mapCommandFailureCodeToPushFailureKind,
+  OPEN_PULL_REQUEST_DIALOG_EVENT,
+  type OpenPullRequestDialogDetail,
+  type PushFailureCopyKeys,
+  type PushSubmitBlockReason,
+  type PushSubmitGuard,
+  resolvePushFailureCopyKeys,
+  shouldShowComposerGitPill,
+} from "./gitPushModel";
 export {
   buildCombinedChangedFiles,
   buildSwitchAssistContext,

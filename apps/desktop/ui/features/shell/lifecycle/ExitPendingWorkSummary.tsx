@@ -1,17 +1,19 @@
 /**
- * Shared active-turn, pending-interaction, in-flight worktree creation, and unsaved-file summary list
- * rendered inside both `ExitConfirmDialog` and `UpdateStatusDialog` before guarded shutdown or installer handoff.
+ * Shared active-turn, pending-interaction, in-flight worktree creation, checkpoint restore,
+ * remote Git delivery, and unsaved-file summary list rendered inside both `ExitConfirmDialog`
+ * and `UpdateStatusDialog` before guarded shutdown or installer handoff.
  */
 
 import type {
   ActiveCheckpointRestoreSummary,
+  ActiveGitDeliverySummary,
   ActiveTurnSummary,
   ActiveWorktreeCreationSummary,
   PendingInteractionSummary,
   TurnStatus,
   UnsavedFileBufferSummary,
 } from "@pamu/contracts";
-import { FolderGit2, ShieldAlert, Undo2 } from "lucide-react";
+import { CloudUpload, FolderGit2, ShieldAlert, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Separator } from "@/components/ui/separator";
@@ -78,18 +80,77 @@ function ExitCheckpointRestoresSection({
   );
 }
 
-// Renders active turns, pending approvals/questions, active worktree creations, active checkpoint restores, and unsaved files shared by quit and update-restart guards.
+// Renders in-flight remote Git deliveries (push or PR creation) blocking safe exit or update restart.
+function ExitGitDeliveriesSection({
+  activeGitDeliveries,
+}: {
+  activeGitDeliveries: readonly ActiveGitDeliverySummary[];
+}) {
+  const { t } = useTranslation();
+  if (activeGitDeliveries.length === 0) return null;
+
+  return (
+    <section
+      data-testid="exit-git-deliveries-section"
+      className="flex flex-col gap-1.5"
+    >
+      <div className="flex items-center gap-1.5">
+        <CloudUpload className="size-3.5 text-warning" />
+        <span className="text-ui-xs font-medium text-muted-foreground">
+          {t("exit.activeGitDeliveriesHeading", {
+            count: activeGitDeliveries.length,
+          })}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {activeGitDeliveries.map((item) => {
+          const targetLabel =
+            item.branchName && item.remoteName
+              ? `${item.branchName} → ${item.remoteName}`
+              : (item.branchName ??
+                item.remoteName ??
+                t("exit.gitDeliveryFallback"));
+          return (
+            <div
+              key={item.operationId}
+              data-testid={`exit-git-delivery-${item.operationId}`}
+              className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2"
+            >
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="truncate font-mono text-ui-control font-medium text-card-foreground">
+                  {targetLabel}
+                </span>
+                <span className="truncate text-ui-xs text-muted-foreground">
+                  {item.workspaceName ?? item.workspaceId}
+                </span>
+              </div>
+              <StatusBadge tone="warning" className="shrink-0 font-normal">
+                {item.kind === "create_pull_request"
+                  ? t("exit.gitDeliveryKindCreatePr")
+                  : t("exit.gitDeliveryKindPush")}
+              </StatusBadge>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// Renders active turns, pending approvals/questions, worktree creations, checkpoint restores, remote Git deliveries, and unsaved files shared by quit and update-restart guards.
 export function ExitPendingWorkSummary({
   activeTurns,
   pendingInteractions,
   activeWorktreeCreations = [],
   activeCheckpointRestores = [],
+  activeGitDeliveries = [],
   unsavedFiles = [],
 }: {
   activeTurns: readonly ActiveTurnSummary[];
   pendingInteractions: readonly PendingInteractionSummary[];
   activeWorktreeCreations?: readonly ActiveWorktreeCreationSummary[];
   activeCheckpointRestores?: readonly ActiveCheckpointRestoreSummary[];
+  activeGitDeliveries?: readonly ActiveGitDeliverySummary[];
   unsavedFiles?: readonly UnsavedFileBufferSummary[];
 }) {
   const { t } = useTranslation();
@@ -97,8 +158,10 @@ export function ExitPendingWorkSummary({
     activeTurns.length > 0 || pendingInteractions.length > 0;
   const hasPriorBeforeCheckpoints =
     hasTurnOrInteractionWork || activeWorktreeCreations.length > 0;
-  const hasRuntimeWork =
+  const hasPriorBeforeGitDeliveries =
     hasPriorBeforeCheckpoints || activeCheckpointRestores.length > 0;
+  const hasRuntimeWork =
+    hasPriorBeforeGitDeliveries || activeGitDeliveries.length > 0;
 
   return (
     <>
@@ -224,6 +287,12 @@ export function ExitPendingWorkSummary({
       <ExitCheckpointRestoresSection
         activeCheckpointRestores={activeCheckpointRestores}
       />
+
+      {hasPriorBeforeGitDeliveries && activeGitDeliveries.length > 0 && (
+        <Separator />
+      )}
+
+      <ExitGitDeliveriesSection activeGitDeliveries={activeGitDeliveries} />
 
       {hasRuntimeWork && unsavedFiles.length > 0 && <Separator />}
 

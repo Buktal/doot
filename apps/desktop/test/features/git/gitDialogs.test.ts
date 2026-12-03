@@ -25,6 +25,8 @@ function makeStatus(overrides?: {
   conflictedCount?: number;
   stagedCount?: number;
   unstagedCount?: number;
+  remotes?: string[];
+  detachedHead?: boolean;
 }): GitStatusSnapshot {
   const stagedCount = overrides?.stagedCount ?? 1;
   const unstagedCount = overrides?.unstagedCount ?? 1;
@@ -38,14 +40,14 @@ function makeStatus(overrides?: {
       reason: null,
       repoRoot: "/repo",
       workspacePrefix: null,
-      currentBranch: "main",
-      detachedHead: false,
+      currentBranch: overrides?.detachedHead ? null : "main",
+      detachedHead: overrides?.detachedHead ?? false,
       headOid: "abcdef123456",
       upstreamBranch: null,
       aheadCount: 0,
       behindCount: 0,
       defaultBranch: "main",
-      remotes: [],
+      remotes: overrides?.remotes ?? [],
       dirty: stagedCount > 0 || unstagedCount > 0,
       unstagedCount,
       stagedCount,
@@ -251,6 +253,120 @@ describe("Git workflow dialog bodies", () => {
     expect(extractButtonTag(readyHtml, "git-commit-submit")).not.toContain(
       'disabled=""',
     );
+    expect(extractButtonTag(readyHtml, "git-commit-and-push-submit")).toContain(
+      'disabled=""',
+    );
+
+    const withRemoteHtml = renderToStaticMarkup(
+      createElement(
+        Dialog,
+        { open: true },
+        createElement(GitCommitDialogBody, {
+          status: makeStatus({ remotes: ["origin"] }),
+          platform: "windows",
+          includeUnstaged: true,
+          message: "feat: commit and push",
+          writeLeaseBusy: false,
+          mutationPending: false,
+          errorKey: null,
+          errorDetail: null,
+          onMessageChange: NOOP,
+          onIncludeUnstagedChange: NOOP,
+          onSubmit: NOOP,
+          onSubmitAndPush: NOOP,
+          onCancel: NOOP,
+        }),
+      ),
+    );
+    expect(
+      extractButtonTag(withRemoteHtml, "git-commit-and-push-submit"),
+    ).not.toContain('disabled=""');
+
+    const detachedHtml = renderToStaticMarkup(
+      createElement(
+        Dialog,
+        { open: true },
+        createElement(GitCommitDialogBody, {
+          status: makeStatus({ remotes: ["origin"], detachedHead: true }),
+          platform: "windows",
+          includeUnstaged: true,
+          message: "feat: detached",
+          writeLeaseBusy: false,
+          mutationPending: false,
+          errorKey: null,
+          errorDetail: null,
+          onMessageChange: NOOP,
+          onIncludeUnstagedChange: NOOP,
+          onSubmit: NOOP,
+          onSubmitAndPush: NOOP,
+          onCancel: NOOP,
+        }),
+      ),
+    );
+    expect(
+      extractButtonTag(detachedHtml, "git-commit-and-push-submit"),
+    ).toContain('disabled=""');
+  });
+
+  test("GitCommitDialogBody renders partial-success recovery banner with Retry push and Open push review actions", async () => {
+    await i18n.changeLanguage("en-US");
+    const partialHtml = renderToStaticMarkup(
+      createElement(
+        Dialog,
+        { open: true },
+        createElement(GitCommitDialogBody, {
+          status: makeStatus({
+            remotes: ["origin"],
+            stagedCount: 0,
+            unstagedCount: 0,
+          }),
+          platform: "windows",
+          includeUnstaged: false,
+          message: "",
+          writeLeaseBusy: false,
+          mutationPending: false,
+          pushing: false,
+          errorKey: null,
+          errorDetail: null,
+          commitPushPartial: {
+            commitOid: "deadbeef1234567890abcdef1234567890abcdef",
+            shortOid: "deadbee",
+            branchName: "feat/push",
+            failure: {
+              kind: "non_fast_forward",
+              message: "Remote has newer commits",
+              outputExcerpt: "! [rejected] feat/push -> feat/push",
+              outputTruncated: false,
+              errorId: null,
+            },
+          },
+          onMessageChange: NOOP,
+          onIncludeUnstagedChange: NOOP,
+          onSubmit: NOOP,
+          onSubmitAndPush: NOOP,
+          onRetryCommitPush: NOOP,
+          onOpenPushDialogFromPartial: NOOP,
+          onCancel: NOOP,
+        }),
+      ),
+    );
+
+    expect(partialHtml).toContain(
+      'data-testid="git-commit-push-partial-banner"',
+    );
+    expect(partialHtml).toContain("deadbee");
+    expect(partialHtml).toContain(i18n.t("git.pushFailureNonFastForwardTitle"));
+    expect(partialHtml).toContain(
+      i18n.t("git.pushFailureNonFastForwardGuidance"),
+    );
+    expect(partialHtml).toContain("! [rejected] feat/push -&gt; feat/push");
+    expect(
+      extractButtonTag(partialHtml, "git-commit-partial-retry-push"),
+    ).not.toContain('disabled=""');
+    expect(
+      extractButtonTag(partialHtml, "git-commit-partial-open-review"),
+    ).not.toContain('disabled=""');
+    expect(partialHtml).not.toContain('data-testid="git-commit-message-input"');
   });
 
   test("GitBranchSwitchAssistDialogBody renders blocked, commit (live guard + null status), and retry-switch steps", async () => {

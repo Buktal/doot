@@ -41,7 +41,8 @@ import {
 } from "@/features/composer";
 import {
   ComposerGitChangesPill,
-  isGitWorkflowAvailable,
+  shouldShowComposerGitPill,
+  useGitWorkflowStore,
   useWorkspaceGitStore,
   useWriteLeaseBusy,
 } from "@/features/git";
@@ -328,6 +329,9 @@ export function ThreadView({
 
   const gitStatus = useWorkspaceGitStore((state) => state.status);
   const gitRootKey = useWorkspaceGitStore((state) => state.rootKey);
+  const activeBranchPullRequest = useGitWorkflowStore(
+    (state) => state.activeBranchPullRequest,
+  );
   const writeLeaseBusy = useWriteLeaseBusy();
   const interruptedRestore = getInterruptedRestore(snapshot);
   const checkpointRestoreContext = useMemo<CheckpointRestoreContext>(
@@ -357,7 +361,7 @@ export function ThreadView({
     workspace !== null &&
     threadRootKey !== null &&
     gitRootKey === threadRootKey &&
-    isGitWorkflowAvailable(gitStatus);
+    shouldShowComposerGitPill(gitStatus, activeBranchPullRequest);
   const showExecutionPlanCapsule =
     executionPlan !== null && executionPlan.steps.length > 0;
 

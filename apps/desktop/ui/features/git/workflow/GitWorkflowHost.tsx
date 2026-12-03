@@ -1,6 +1,6 @@
 /**
  * App-shell level host mounting shared Git workflow dialogs (`GitCreateBranchDialog`,
- * `GitBranchSwitchAssistDialog`, `GitCommitDialog`) and synchronizing `gitWorkflowStore`
+ * `GitBranchSwitchAssistDialog`, `GitCommitDialog`, `GitPushDialog`) and synchronizing `gitWorkflowStore`
  * with `workspaceGitStore` execution-root identity, revisions, shell notices/errors, and query invalidation.
  */
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import { useWorkspaceGitStore } from "../workspaceGitStore";
 import { GitBranchSwitchAssistDialog } from "./GitBranchSwitchAssistDialog";
 import { GitCommitDialog } from "./GitCommitDialog";
 import { GitCreateBranchDialog } from "./GitCreateBranchDialog";
+import { GitPushDialog } from "./GitPushDialog";
 import { gitWorkflowStore } from "./gitWorkflowStore";
 
 // Keeps shared Git dialogs mounted at shell level so closing popovers never interrupts active workflows.
@@ -67,6 +68,7 @@ export function GitWorkflowHost() {
       <GitCreateBranchDialog />
       <GitBranchSwitchAssistDialog />
       <GitCommitDialog />
+      <GitPushDialog />
     </>
   );
 }
