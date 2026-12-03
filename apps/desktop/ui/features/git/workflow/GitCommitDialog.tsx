@@ -70,6 +70,7 @@ export interface GitCommitDialogBodyProps {
   writeLeaseBusy: boolean;
   mutationPending: boolean;
   pushing?: boolean;
+  cancellingPush?: boolean;
   errorKey: TranslationKey | null;
   errorDetail: string | null;
   commitPushPartial?: CommitPushPartialState | null;
@@ -78,6 +79,7 @@ export interface GitCommitDialogBodyProps {
   onIncludeUnstagedChange: (includeUnstaged: boolean) => void;
   onSubmit: () => void;
   onSubmitAndPush?: () => void;
+  onCancelActivePush?: () => void;
   onRetryCommitPush?: () => void;
   onOpenPushDialogFromPartial?: () => void;
   onCancel: () => void;
@@ -138,27 +140,90 @@ export function GitCommitPreconditionAlerts({
   );
 }
 
-// Renders inline continuation recovery when the local commit succeeded but immediate remote push failed.
-function GitCommitPartialPushPanel({
-  partial,
-  busy,
-  writeLeaseBusy,
-  onRetryCommitPush,
-  onOpenPushDialogFromPartial,
-  onClose,
+// Renders the explicit destructive-outline Cancel push button while a Commit & Push transfer is in flight.
+function GitCommitCancelPushButton({
+  cancellingPush,
+  onCancelActivePush,
 }: {
+  cancellingPush: boolean;
+  onCancelActivePush?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      type="button"
+      variant="destructive-outline"
+      data-testid="git-commit-cancel-push"
+      disabled={cancellingPush}
+      onClick={onCancelActivePush}
+    >
+      {cancellingPush && <Spinner />}
+      <span>
+        {cancellingPush
+          ? t("git.pushCancellingAction")
+          : t("git.pushCancelActiveAction")}
+      </span>
+    </Button>
+  );
+}
+
+// Renders the commit scope summary card (staged-only vs include-unstaged counts and diff stats).
+function GitCommitScopeCard({
+  includeUnstaged,
+  scope,
+}: {
+  includeUnstaged: boolean;
+  scope: ReturnType<typeof computeCommitScopeSummary>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-3.5 py-2.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-ui-sm font-medium text-foreground">
+          {includeUnstaged
+            ? t("git.commitScopeAllLabel")
+            : t("git.commitScopeStagedOnlyLabel")}
+        </span>
+        <span className="text-ui-xs text-muted-foreground">
+          {t("git.commitScopeCountsBreakdown", {
+            staged: scope.stagedCount,
+            unstaged: scope.unstagedCount,
+          })}
+        </span>
+      </div>
+      <div
+        data-testid="git-commit-scope-stats"
+        className="flex shrink-0 items-center gap-2 font-mono text-ui-xs tabular-nums"
+      >
+        <span className="text-muted-foreground">
+          {t("git.fileCountLabel", { count: scope.fileCount })}
+        </span>
+        <span className="text-git-added">+{scope.totalAdditions}</span>
+        <span className="text-git-deleted">-{scope.totalDeletions}</span>
+      </div>
+    </div>
+  );
+}
+
+interface GitCommitPartialPushPanelProps {
   partial: CommitPushPartialState;
   busy: boolean;
+  pushing: boolean;
+  cancellingPush: boolean;
   writeLeaseBusy: boolean;
+  onCancelActivePush?: () => void;
   onRetryCommitPush?: () => void;
   onOpenPushDialogFromPartial?: () => void;
   onClose: () => void;
-}) {
+}
+
+// Renders inline continuation recovery when the local commit succeeded but immediate remote push failed.
+function GitCommitPartialPushPanel(props: GitCommitPartialPushPanelProps) {
   const { t } = useTranslation();
-  const copyKeys = resolvePushFailureCopyKeys(partial.failure.kind);
+  const copyKeys = resolvePushFailureCopyKeys(props.partial.failure.kind);
   const details = useMemo(
-    () => formatPushFailureDetails(partial.failure),
-    [partial.failure],
+    () => formatPushFailureDetails(props.partial.failure),
+    [props.partial.failure],
   );
 
   return (
@@ -170,7 +235,7 @@ function GitCommitPartialPushPanel({
         tone="warning"
         icon={<AlertTriangle />}
         title={t("git.commitAndPushPartialTitle", {
-          shortOid: partial.shortOid,
+          shortOid: props.partial.shortOid,
         })}
         description={t("git.commitAndPushPartialDescription")}
         className="rounded-xl py-2.5"
@@ -192,7 +257,7 @@ function GitCommitPartialPushPanel({
         />
       )}
 
-      {writeLeaseBusy && (
+      {props.writeLeaseBusy && (
         <StatusAlert
           tone="warning"
           icon={<Lock />}
@@ -202,20 +267,27 @@ function GitCommitPartialPushPanel({
       )}
 
       <DialogFooter className="mx-0 mb-0 flex-row flex-wrap items-center justify-end gap-2 border-0 bg-transparent p-0 pt-2">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy}
-          onClick={onClose}
-        >
-          {t("git.pushCloseAction")}
-        </Button>
+        {props.pushing ? (
+          <GitCommitCancelPushButton
+            cancellingPush={props.cancellingPush}
+            onCancelActivePush={props.onCancelActivePush}
+          />
+        ) : (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={props.busy}
+            onClick={props.onClose}
+          >
+            {t("git.pushCloseAction")}
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"
           data-testid="git-commit-partial-open-review"
-          disabled={busy}
-          onClick={onOpenPushDialogFromPartial}
+          disabled={props.busy}
+          onClick={props.onOpenPushDialogFromPartial}
         >
           <CloudUpload />
           <span>{t("git.commitAndPushOpenReviewAction")}</span>
@@ -223,10 +295,10 @@ function GitCommitPartialPushPanel({
         <Button
           type="button"
           data-testid="git-commit-partial-retry-push"
-          disabled={busy || writeLeaseBusy}
-          onClick={onRetryCommitPush}
+          disabled={props.busy || props.writeLeaseBusy}
+          onClick={props.onRetryCommitPush}
         >
-          {busy ? <Spinner /> : <RefreshCw />}
+          {props.busy ? <Spinner /> : <RefreshCw />}
           <span>{t("git.commitAndPushRetryAction")}</span>
         </Button>
       </DialogFooter>
@@ -234,7 +306,7 @@ function GitCommitPartialPushPanel({
   );
 }
 
-// Renders the Commit dialog footer with Cancel, Commit, and optional tooltip-guarded Commit & Push actions.
+// Renders the Commit dialog footer with Cancel (or Cancel push while pushing), Commit, and Commit & Push actions.
 function GitCommitFooterActions({
   shortcutHint,
   canSubmit,
@@ -242,7 +314,9 @@ function GitCommitFooterActions({
   pushDisabledTooltip,
   busy,
   pushing,
+  cancellingPush,
   onCancel,
+  onCancelActivePush,
   onSubmitAndPush,
 }: {
   shortcutHint: string;
@@ -251,7 +325,9 @@ function GitCommitFooterActions({
   pushDisabledTooltip: string | null;
   busy: boolean;
   pushing: boolean;
+  cancellingPush: boolean;
   onCancel: () => void;
+  onCancelActivePush?: () => void;
   onSubmitAndPush?: () => void;
 }) {
   const { t } = useTranslation();
@@ -276,14 +352,21 @@ function GitCommitFooterActions({
         {t("git.commitShortcutHint", { shortcut: shortcutHint })}
       </span>
       <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy}
-          onClick={onCancel}
-        >
-          {t("deleteThreadDialog.cancel")}
-        </Button>
+        {pushing ? (
+          <GitCommitCancelPushButton
+            cancellingPush={cancellingPush}
+            onCancelActivePush={onCancelActivePush}
+          />
+        ) : (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            {t("deleteThreadDialog.cancel")}
+          </Button>
+        )}
         {commitAndPushDisabled && pushDisabledTooltip ? (
           <Tooltip>
             <TooltipTrigger
@@ -406,70 +489,115 @@ function GitCommitFormInputs({
   );
 }
 
-// Pure dialog body shared between the portal modal and static-markup tests across locales.
-export function GitCommitDialogBody({
-  status,
-  platform,
-  includeUnstaged,
-  message,
-  writeLeaseBusy,
-  mutationPending,
-  pushing = false,
-  errorKey,
-  errorDetail,
-  commitPushPartial = null,
-  branchSwitcherSlot,
-  onMessageChange,
-  onIncludeUnstagedChange,
-  onSubmit,
-  onSubmitAndPush,
-  onRetryCommitPush,
-  onOpenPushDialogFromPartial,
-  onCancel,
-}: GitCommitDialogBodyProps) {
+// Renders the interactive commit form body (scope card, precondition alerts, inputs, and footer).
+function GitCommitDialogForm(props: {
+  dialogProps: GitCommitDialogBodyProps;
+  busy: boolean;
+  pushing: boolean;
+  cancellingPush: boolean;
+}) {
   const { t } = useTranslation();
-  const busy = mutationPending || pushing;
-
+  const { dialogProps, busy, pushing, cancellingPush } = props;
   const scope = useMemo(
-    () => computeCommitScopeSummary(status, includeUnstaged),
-    [includeUnstaged, status],
+    () =>
+      computeCommitScopeSummary(
+        dialogProps.status,
+        dialogProps.includeUnstaged,
+      ),
+    [dialogProps.includeUnstaged, dialogProps.status],
   );
   const guard = useMemo(
     () =>
       evaluateCommitSubmitGuard({
-        status,
-        includeUnstaged,
-        message,
-        writeLeaseBusy,
+        status: dialogProps.status,
+        includeUnstaged: dialogProps.includeUnstaged,
+        message: dialogProps.message,
+        writeLeaseBusy: dialogProps.writeLeaseBusy,
         pending: busy,
       }),
-    [busy, includeUnstaged, message, status, writeLeaseBusy],
+    [
+      busy,
+      dialogProps.includeUnstaged,
+      dialogProps.message,
+      dialogProps.status,
+      dialogProps.writeLeaseBusy,
+    ],
   );
 
-  const summary = status?.summary ?? null;
+  const summary = dialogProps.status?.summary ?? null;
   const canPush = canCommitAndPush(summary);
   const pushDisabledTooltip = summary?.detachedHead
     ? t("git.commitAndPushDisabledDetached")
     : (summary?.remotes.length ?? 0) === 0
       ? t("git.commitAndPushDisabledNoRemote")
       : null;
-  const shortcutHint = platform === "macos" ? "⌘+Enter" : "Ctrl+Enter";
-  const localizedError = errorKey ? t(errorKey) : errorDetail;
+  const shortcutHint =
+    dialogProps.platform === "macos" ? "⌘+Enter" : "Ctrl+Enter";
+  const localizedError = dialogProps.errorKey
+    ? t(dialogProps.errorKey)
+    : dialogProps.errorDetail;
 
-  // Submits the local commit while preserving the draft on failure.
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!guard.canSubmit) return;
-    onSubmit();
+    dialogProps.onSubmit();
   };
 
-  // Supports IME-safe Mod+Enter submission inside the multiline commit textarea.
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isModEnterSubmit(event.nativeEvent, platform) && guard.canSubmit) {
+    if (
+      isModEnterSubmit(event.nativeEvent, dialogProps.platform) &&
+      guard.canSubmit
+    ) {
       event.preventDefault();
-      onSubmit();
+      dialogProps.onSubmit();
     }
   };
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4 px-6 pb-6">
+      <GitCommitScopeCard
+        includeUnstaged={dialogProps.includeUnstaged}
+        scope={scope}
+      />
+      <GitCommitPreconditionAlerts
+        writeLeaseBusy={dialogProps.writeLeaseBusy}
+        missingIdentity={summary !== null && !hasGitIdentity(summary)}
+        hasConflicts={(summary?.conflictedCount ?? 0) > 0}
+        operationInProgress={summary?.operationInProgress ?? null}
+      />
+      <GitCommitFormInputs
+        includeUnstaged={dialogProps.includeUnstaged}
+        message={dialogProps.message}
+        busy={busy}
+        scope={scope}
+        localizedError={localizedError}
+        onTextareaKeyDown={handleTextareaKeyDown}
+        onMessageChange={dialogProps.onMessageChange}
+        onIncludeUnstagedChange={dialogProps.onIncludeUnstagedChange}
+      />
+      <GitCommitFooterActions
+        shortcutHint={shortcutHint}
+        canSubmit={guard.canSubmit}
+        canPush={canPush}
+        pushDisabledTooltip={pushDisabledTooltip}
+        busy={busy}
+        pushing={pushing}
+        cancellingPush={cancellingPush}
+        onCancel={dialogProps.onCancel}
+        onCancelActivePush={dialogProps.onCancelActivePush}
+        onSubmitAndPush={dialogProps.onSubmitAndPush}
+      />
+    </form>
+  );
+}
+
+// Pure dialog body shared between the portal modal and static-markup tests across locales.
+export function GitCommitDialogBody(props: GitCommitDialogBodyProps) {
+  const { t } = useTranslation();
+  const pushing = props.pushing ?? false;
+  const cancellingPush = props.cancellingPush ?? false;
+  const commitPushPartial = props.commitPushPartial ?? null;
+  const busy = props.mutationPending || pushing;
 
   return (
     <>
@@ -479,7 +607,7 @@ export function GitCommitDialogBody({
             <GitCommitHorizontal className="size-4 text-muted-foreground" />
             <span>{t("git.commitDialogTitle")}</span>
           </AppDialogTitle>
-          {branchSwitcherSlot}
+          {props.branchSwitcherSlot}
         </div>
         <AppDialogDescription>
           {t("git.commitDialogDescription")}
@@ -490,68 +618,21 @@ export function GitCommitDialogBody({
         <GitCommitPartialPushPanel
           partial={commitPushPartial}
           busy={busy}
-          writeLeaseBusy={writeLeaseBusy}
-          onRetryCommitPush={onRetryCommitPush}
-          onOpenPushDialogFromPartial={onOpenPushDialogFromPartial}
-          onClose={onCancel}
+          pushing={pushing}
+          cancellingPush={cancellingPush}
+          writeLeaseBusy={props.writeLeaseBusy}
+          onCancelActivePush={props.onCancelActivePush}
+          onRetryCommitPush={props.onRetryCommitPush}
+          onOpenPushDialogFromPartial={props.onOpenPushDialogFromPartial}
+          onClose={props.onCancel}
         />
       ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 px-6 pb-6">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-3.5 py-2.5">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-ui-sm font-medium text-foreground">
-                {includeUnstaged
-                  ? t("git.commitScopeAllLabel")
-                  : t("git.commitScopeStagedOnlyLabel")}
-              </span>
-              <span className="text-ui-xs text-muted-foreground">
-                {t("git.commitScopeCountsBreakdown", {
-                  staged: scope.stagedCount,
-                  unstaged: scope.unstagedCount,
-                })}
-              </span>
-            </div>
-            <div
-              data-testid="git-commit-scope-stats"
-              className="flex shrink-0 items-center gap-2 font-mono text-ui-xs tabular-nums"
-            >
-              <span className="text-muted-foreground">
-                {t("git.fileCountLabel", { count: scope.fileCount })}
-              </span>
-              <span className="text-git-added">+{scope.totalAdditions}</span>
-              <span className="text-git-deleted">-{scope.totalDeletions}</span>
-            </div>
-          </div>
-
-          <GitCommitPreconditionAlerts
-            writeLeaseBusy={writeLeaseBusy}
-            missingIdentity={summary !== null && !hasGitIdentity(summary)}
-            hasConflicts={(summary?.conflictedCount ?? 0) > 0}
-            operationInProgress={summary?.operationInProgress ?? null}
-          />
-
-          <GitCommitFormInputs
-            includeUnstaged={includeUnstaged}
-            message={message}
-            busy={busy}
-            scope={scope}
-            localizedError={localizedError}
-            onTextareaKeyDown={handleTextareaKeyDown}
-            onMessageChange={onMessageChange}
-            onIncludeUnstagedChange={onIncludeUnstagedChange}
-          />
-
-          <GitCommitFooterActions
-            shortcutHint={shortcutHint}
-            canSubmit={guard.canSubmit}
-            canPush={canPush}
-            pushDisabledTooltip={pushDisabledTooltip}
-            busy={busy}
-            pushing={pushing}
-            onCancel={onCancel}
-            onSubmitAndPush={onSubmitAndPush}
-          />
-        </form>
+        <GitCommitDialogForm
+          dialogProps={props}
+          busy={busy}
+          pushing={pushing}
+          cancellingPush={cancellingPush}
+        />
       )}
     </>
   );
@@ -572,6 +653,7 @@ export function GitCommitDialog() {
   const errorDetail = useGitWorkflowStore((state) => state.commitError);
   const mutationPending = useGitWorkflowStore((state) => state.mutationPending);
   const pushing = useGitWorkflowStore((state) => state.pushing);
+  const cancellingPush = useGitWorkflowStore((state) => state.cancellingPush);
   const commitPushPartial = useGitWorkflowStore(
     (state) => state.commitPushPartial,
   );
@@ -599,6 +681,7 @@ export function GitCommitDialog() {
           writeLeaseBusy={writeLeaseBusy}
           mutationPending={mutationPending}
           pushing={pushing}
+          cancellingPush={cancellingPush}
           errorKey={errorKey}
           errorDetail={errorDetail}
           commitPushPartial={commitPushPartial}
@@ -612,6 +695,9 @@ export function GitCommitDialog() {
           onSubmit={() => void gitWorkflowStore.getState().submitCommit()}
           onSubmitAndPush={() =>
             void gitWorkflowStore.getState().submitCommitAndPush()
+          }
+          onCancelActivePush={() =>
+            void gitWorkflowStore.getState().cancelActivePush()
           }
           onRetryCommitPush={() =>
             void gitWorkflowStore.getState().retryCommitPush()

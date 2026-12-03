@@ -16,6 +16,7 @@ import { I18nextProvider } from "react-i18next";
 import {
   ComposerGitChangesPillTrigger,
   ComposerGitChangesPopoverBody,
+  hasMatchingBranchUpstream,
 } from "@/features/git";
 import i18n from "@/i18n";
 
@@ -293,5 +294,118 @@ describe("ComposerGitChangesPillTrigger & ComposerGitChangesPopoverBody", () => 
     expect(extractButtonTag(detachedHtml, "composer-git-pr-action")).toContain(
       'disabled=""',
     );
+  });
+
+  test("renders PR review-decision icon and CI checks status dot alongside #N in pill trigger and popover PR row (S1)", async () => {
+    const approvedFailingPr: PullRequestSnapshot = {
+      ...makeOpenPr(245),
+      reviewDecision: "approved",
+      checksState: "failing",
+    };
+
+    const triggerHtml = await renderInLocale(
+      "en-US",
+      createElement(ComposerGitChangesPillTrigger, {
+        status: makeStatus({ aheadCount: 0, unstaged: [] }),
+        activeBranchPullRequest: approvedFailingPr,
+      }),
+    );
+    expect(triggerHtml).toContain("PR #245");
+    expect(triggerHtml).toContain('data-testid="composer-git-pr-review-icon"');
+    expect(triggerHtml).toContain('data-review-decision="approved"');
+    expect(triggerHtml).toContain("text-success");
+    expect(triggerHtml).toContain('data-testid="composer-git-pr-checks-dot"');
+    expect(triggerHtml).toContain('data-checks-state="failing"');
+    expect(triggerHtml).toContain("bg-destructive");
+
+    const changesReqPassingPr: PullRequestSnapshot = {
+      ...makeOpenPr(246),
+      reviewDecision: "changes_requested",
+      checksState: "passing",
+    };
+    const popoverHtml = await renderInLocale(
+      "zh-CN",
+      createElement(ComposerGitChangesPopoverBody, {
+        status: makeStatus({
+          aheadCount: 0,
+          unstaged: [makeEntry("src/a.ts")],
+        }),
+        activeBranchPullRequest: changesReqPassingPr,
+        writeLeaseBusy: false,
+        onOpenFileDiff: NOOP,
+        onViewAllChanges: NOOP,
+        onOpenBranchView: NOOP,
+        onOpenCommitDialog: NOOP,
+        onOpenPushDialog: NOOP,
+        onOpenPullRequest: NOOP,
+      }),
+    );
+    expect(popoverHtml).toContain("查看 PR #246");
+    expect(popoverHtml).toContain('data-review-decision="changes_requested"');
+    expect(popoverHtml).toContain("text-destructive");
+    expect(popoverHtml).toContain('data-checks-state="passing"');
+    expect(popoverHtml).toContain("bg-success");
+  });
+
+  test("allows Publish when a feature branch tracks an alias base upstream like origin/main with aheadCount === 0 (S6)", async () => {
+    expect(hasMatchingBranchUpstream("feat/foo", "origin/main")).toBe(false);
+    expect(hasMatchingBranchUpstream("feat/foo", "origin/feat/foo")).toBe(true);
+    expect(hasMatchingBranchUpstream("feat/foo", null)).toBe(false);
+    expect(hasMatchingBranchUpstream("feat/foo", "feat/foo")).toBe(false);
+    expect(
+      hasMatchingBranchUpstream("team/feat/x", "mirror/team/feat/x", [
+        "origin",
+        "mirror/team",
+      ]),
+    ).toBe(true);
+
+    const aliasHtml = await renderInLocale(
+      "en-US",
+      createElement(ComposerGitChangesPopoverBody, {
+        status: makeStatus({
+          branch: "feat/foo",
+          upstreamBranch: "origin/main",
+          aheadCount: 0,
+          unstaged: [makeEntry("src/foo.ts")],
+        }),
+        activeBranchPullRequest: null,
+        writeLeaseBusy: false,
+        onOpenFileDiff: NOOP,
+        onViewAllChanges: NOOP,
+        onOpenBranchView: NOOP,
+        onOpenCommitDialog: NOOP,
+        onOpenPushDialog: NOOP,
+        onOpenPullRequest: NOOP,
+      }),
+    );
+    expect(
+      extractButtonTag(aliasHtml, "composer-git-push-action"),
+    ).not.toContain('disabled=""');
+    expect(aliasHtml).toContain(i18n.t("git.publishBranchAction"));
+
+    // Conversely, matching own upstream with aheadCount === 0 stays disabled as up-to-date.
+    const ownUpToDateHtml = await renderInLocale(
+      "en-US",
+      createElement(ComposerGitChangesPopoverBody, {
+        status: makeStatus({
+          branch: "feat/foo",
+          upstreamBranch: "origin/feat/foo",
+          aheadCount: 0,
+          unstaged: [makeEntry("src/foo.ts")],
+        }),
+        activeBranchPullRequest: null,
+        writeLeaseBusy: false,
+        onOpenFileDiff: NOOP,
+        onViewAllChanges: NOOP,
+        onOpenBranchView: NOOP,
+        onOpenCommitDialog: NOOP,
+        onOpenPushDialog: NOOP,
+        onOpenPullRequest: NOOP,
+      }),
+    );
+    expect(
+      extractButtonTag(ownUpToDateHtml, "composer-git-push-action"),
+    ).toContain('disabled=""');
+    expect(ownUpToDateHtml).toContain(i18n.t("git.pushBranchAction"));
   });
 });

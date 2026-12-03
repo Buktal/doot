@@ -30,6 +30,7 @@ import {
   useNoticeStore,
   useSettingsStore,
 } from "@/state";
+import { resetPullRequestStoreForTests } from "../../support/resetPullRequestStore";
 import {
   createEventChannel,
   installTestTransports,
@@ -69,7 +70,7 @@ afterEach(() => {
     pushDialogOpen: false,
     switchAssistStep: null,
   });
-  pullRequestStore.getState().reset();
+  resetPullRequestStoreForTests();
   useLifecycleStore.setState({
     exitPrompt: null,
     exitSettling: false,
@@ -205,6 +206,7 @@ describe("registerShellModalPredicates & subscribeHostMenuActions", () => {
         activeTurns: [],
         pendingInteractions: [],
         unsavedFiles: [],
+        activeGitDeliveries: [],
       });
       expect(isBlockingModalOpen()).toBe(true);
       useLifecycleStore.setState({ exitPrompt: null });
@@ -274,6 +276,7 @@ describe("useLifecycleStore.subscribe disposal safety", () => {
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: [],
+      activeGitDeliveries: [],
     });
     expect(useLifecycleStore.getState().exitPrompt).not.toBeNull();
 
@@ -287,6 +290,7 @@ describe("useLifecycleStore.subscribe disposal safety", () => {
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: [],
+      activeGitDeliveries: [],
     });
     settlingChannel.emit(undefined);
     expect(useLifecycleStore.getState().exitPrompt).toBeNull();

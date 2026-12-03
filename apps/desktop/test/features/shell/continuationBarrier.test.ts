@@ -90,6 +90,7 @@ describe("classifyExitContinuationMode", () => {
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: [],
+      activeGitDeliveries: [],
     };
     expect(classifyExitContinuationMode(emptySummary)).toBe("none");
 

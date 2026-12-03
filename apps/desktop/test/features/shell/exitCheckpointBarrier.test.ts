@@ -96,6 +96,7 @@ describe("safe-exit and updater barrier for in-flight checkpoint restores", () =
           ],
           activeWorktreeCreations: [],
           activeCheckpointRestores: [restore],
+          activeGitDeliveries: [],
         },
       }),
     ).toBe("combined");
@@ -109,6 +110,7 @@ describe("safe-exit and updater barrier for in-flight checkpoint restores", () =
       unsavedFiles: [],
       activeWorktreeCreations: [],
       activeCheckpointRestores: [makeRestoreSummary()],
+      activeGitDeliveries: [],
     };
 
     const zhHtml = await renderInLocale(
@@ -162,6 +164,7 @@ describe("safe-exit and updater barrier for in-flight checkpoint restores", () =
       unsavedFiles: [],
       activeWorktreeCreations: [],
       activeCheckpointRestores: [restore],
+      activeGitDeliveries: [],
     };
 
     installTestTransports({

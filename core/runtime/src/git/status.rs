@@ -348,110 +348,116 @@ pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
         let record = records[index];
         index += 1;
 
-        if let Some(oid) = record.strip_prefix("# branch.oid ") {
-            let trimmed = oid.trim();
-            if trimmed != "(initial)" && !trimmed.is_empty() {
-                parsed.head_oid = Some(trimmed.to_string());
-            }
-            continue;
-        }
-        if let Some(head) = record.strip_prefix("# branch.head ") {
-            let trimmed = head.trim();
-            if trimmed == "(detached)" {
-                parsed.branch_name = None;
-                parsed.detached_head = true;
-            } else if !trimmed.is_empty() {
-                parsed.branch_name = Some(trimmed.to_string());
-                parsed.detached_head = false;
-            }
-            continue;
-        }
-        if let Some(upstream) = record.strip_prefix("# branch.upstream ") {
-            let trimmed = upstream.trim();
-            if !trimmed.is_empty() {
-                parsed.upstream_branch = Some(trimmed.to_string());
-            }
-            continue;
-        }
-        if let Some(ab) = record.strip_prefix("# branch.ab ") {
-            let mut parts = ab.split_whitespace();
-            if let Some(ahead_raw) = parts.next()
-                && let Some(ahead_digits) = ahead_raw.strip_prefix('+')
-                && let Ok(ahead) = ahead_digits.parse::<u32>()
-            {
-                parsed.ahead_count = ahead;
-            }
-            if let Some(behind_raw) = parts.next()
-                && let Some(behind_digits) = behind_raw.strip_prefix('-')
-                && let Ok(behind) = behind_digits.parse::<u32>()
-            {
-                parsed.behind_count = behind;
-            }
-            continue;
-        }
         if record.starts_with("# ") {
+            apply_porcelain_branch_header(&mut parsed, record);
             continue;
         }
-
-        if let Some(path) = record.strip_prefix("? ") {
-            parsed.entries.push(PorcelainEntry {
-                path: normalize_git_posix_path(path),
-                original_path: None,
-                x: '.',
-                y: '?',
-                is_untracked: true,
-                is_conflicted: false,
-            });
-            continue;
-        }
-
-        if let Some(rest) = record.strip_prefix("1 ") {
-            if let Some((x, y, path)) = parse_porcelain_entry(rest, 6) {
-                parsed.entries.push(PorcelainEntry {
-                    path: normalize_git_posix_path(path),
-                    original_path: None,
-                    x,
-                    y,
-                    is_untracked: false,
-                    is_conflicted: false,
-                });
-            }
-            continue;
-        }
-
-        if let Some(rest) = record.strip_prefix("2 ") {
-            let original_path = records.get(index).copied().map(normalize_git_posix_path);
-            if original_path.is_some() {
-                index += 1;
-            }
-            if let Some((x, y, path)) = parse_porcelain_entry(rest, 7) {
-                parsed.entries.push(PorcelainEntry {
-                    path: normalize_git_posix_path(path),
-                    original_path,
-                    x,
-                    y,
-                    is_untracked: false,
-                    is_conflicted: false,
-                });
-            }
-            continue;
-        }
-
-        if let Some(rest) = record.strip_prefix("u ")
-            && let Some((x, y, path)) = parse_porcelain_entry(rest, 8)
-        {
-            parsed.entries.push(PorcelainEntry {
-                path: normalize_git_posix_path(path),
-                original_path: None,
-                x,
-                y,
-                is_untracked: false,
-                is_conflicted: true,
-            });
+        if let Some(entry) = parse_porcelain_file_record(record, &records, &mut index) {
+            parsed.entries.push(entry);
         }
     }
 
     parsed
+}
+
+/// Applies one `# branch.*` porcelain v2 header line onto `parsed`.
+fn apply_porcelain_branch_header(parsed: &mut ParsedPorcelainStatus, record: &str) {
+    if let Some(oid) = record.strip_prefix("# branch.oid ") {
+        let trimmed = oid.trim();
+        if trimmed != "(initial)" && !trimmed.is_empty() {
+            parsed.head_oid = Some(trimmed.to_string());
+        }
+        return;
+    }
+    if let Some(head) = record.strip_prefix("# branch.head ") {
+        let trimmed = head.trim();
+        if trimmed == "(detached)" {
+            parsed.branch_name = None;
+            parsed.detached_head = true;
+        } else if !trimmed.is_empty() {
+            parsed.branch_name = Some(trimmed.to_string());
+            parsed.detached_head = false;
+        }
+        return;
+    }
+    if let Some(upstream) = record.strip_prefix("# branch.upstream ") {
+        let trimmed = upstream.trim();
+        if !trimmed.is_empty() {
+            parsed.upstream_branch = Some(trimmed.to_string());
+        }
+        return;
+    }
+    if let Some(ab) = record.strip_prefix("# branch.ab ") {
+        let mut parts = ab.split_whitespace();
+        if let Some(ahead_raw) = parts.next()
+            && let Some(ahead_digits) = ahead_raw.strip_prefix('+')
+            && let Ok(ahead) = ahead_digits.parse::<u32>()
+        {
+            parsed.ahead_count = ahead;
+        }
+        if let Some(behind_raw) = parts.next()
+            && let Some(behind_digits) = behind_raw.strip_prefix('-')
+            && let Ok(behind) = behind_digits.parse::<u32>()
+        {
+            parsed.behind_count = behind;
+        }
+    }
+}
+
+/// Parses one non-header porcelain v2 file record (`?`, `1`, `2`, or `u`), consuming rename source records.
+fn parse_porcelain_file_record(
+    record: &str,
+    records: &[&str],
+    index: &mut usize,
+) -> Option<PorcelainEntry> {
+    if let Some(path) = record.strip_prefix("? ") {
+        return Some(PorcelainEntry {
+            path: normalize_git_posix_path(path),
+            original_path: None,
+            x: '.',
+            y: '?',
+            is_untracked: true,
+            is_conflicted: false,
+        });
+    }
+    if let Some(rest) = record.strip_prefix("1 ") {
+        let (x, y, path) = parse_porcelain_entry(rest, 6)?;
+        return Some(PorcelainEntry {
+            path: normalize_git_posix_path(path),
+            original_path: None,
+            x,
+            y,
+            is_untracked: false,
+            is_conflicted: false,
+        });
+    }
+    if let Some(rest) = record.strip_prefix("2 ") {
+        let original_path = records.get(*index).copied().map(normalize_git_posix_path);
+        if original_path.is_some() {
+            *index += 1;
+        }
+        let (x, y, path) = parse_porcelain_entry(rest, 7)?;
+        return Some(PorcelainEntry {
+            path: normalize_git_posix_path(path),
+            original_path,
+            x,
+            y,
+            is_untracked: false,
+            is_conflicted: false,
+        });
+    }
+    if let Some(rest) = record.strip_prefix("u ") {
+        let (x, y, path) = parse_porcelain_entry(rest, 8)?;
+        return Some(PorcelainEntry {
+            path: normalize_git_posix_path(path),
+            original_path: None,
+            x,
+            y,
+            is_untracked: false,
+            is_conflicted: true,
+        });
+    }
+    None
 }
 
 /// Parses porcelain v2 record fields (`<XY> <skipped fields...> <path>`) with `skip_fields` intermediate columns.

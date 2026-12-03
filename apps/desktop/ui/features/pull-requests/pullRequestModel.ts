@@ -11,15 +11,11 @@ import type {
   PullRequestChecksState,
   PullRequestReviewDecision,
   PullRequestReviewerState,
-  PullRequestSnapshot,
   PullRequestState,
   PullRequestUnavailableReason,
 } from "@pamu/contracts";
 import type { StatusBadgeTone } from "@/components/StatusBadge";
 import type { TranslationKey } from "@/i18n";
-
-/** Minimum cooldown window (60 seconds) between automatic visibility/focus PR status refreshes. */
-export const PULL_REQUEST_REFRESH_COOLDOWN_MS = 60_000;
 
 export interface PullRequestSemanticMeta {
   labelKey: TranslationKey;
@@ -78,13 +74,6 @@ const CHECK_STATUS_PRIORITY: Record<PullRequestCheckStatus, number> = {
   neutral: 8,
   skipped: 9,
 };
-
-// Returns whether a pull request snapshot is currently open or in draft state.
-export function isPullRequestOpen(
-  pr: PullRequestSnapshot | null | undefined,
-): pr is PullRequestSnapshot {
-  return Boolean(pr && (pr.state === "open" || pr.state === "draft"));
-}
 
 // Formats a concise branch range label (`head -> base`) for headers and dialogs.
 export function formatPullRequestBranchRange(

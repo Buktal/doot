@@ -93,6 +93,7 @@ describe("safe-exit and updater barrier for in-flight worktree creations", () =>
             },
           ],
           activeWorktreeCreations: [creation],
+          activeGitDeliveries: [],
         },
       }),
     ).toBe("combined");
@@ -105,6 +106,7 @@ describe("safe-exit and updater barrier for in-flight worktree creations", () =>
       pendingInteractions: [],
       unsavedFiles: [],
       activeWorktreeCreations: [makeCreationSummary()],
+      activeGitDeliveries: [],
     };
 
     const zhHtml = await renderInLocale(
@@ -153,6 +155,7 @@ describe("safe-exit and updater barrier for in-flight worktree creations", () =>
       pendingInteractions: [],
       unsavedFiles: [],
       activeWorktreeCreations: [creation],
+      activeGitDeliveries: [],
     };
 
     installTestTransports({

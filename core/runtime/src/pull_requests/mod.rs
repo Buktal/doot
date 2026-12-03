@@ -37,8 +37,8 @@ pub use github_cli::{
 pub use github_provider::GitHubCliProvider;
 pub use provider::{
     CreateProviderPullRequestParams, ParsedRemoteRepository, ProviderAuthProbe,
-    PullRequestProvider, PullRequestProviderFuture, build_compare_url, infer_forge_kind,
-    parse_remote_repository, redact_remote_url_credentials,
+    PullRequestBranchRef, PullRequestProvider, PullRequestProviderFuture, build_compare_url,
+    infer_forge_kind, parse_remote_repository, redact_remote_url_credentials,
 };
 pub use service::{PullRequestClock, PullRequestService};
 pub use types::{

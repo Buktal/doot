@@ -347,9 +347,8 @@ export function isRuntimeExitSummary(
         payload.activeCheckpointRestores.every(
           isActiveCheckpointRestoreSummary,
         ))) &&
-    (payload.activeGitDeliveries === undefined ||
-      (Array.isArray(payload.activeGitDeliveries) &&
-        payload.activeGitDeliveries.every(isActiveGitDeliverySummary)))
+    Array.isArray(payload.activeGitDeliveries) &&
+    payload.activeGitDeliveries.every(isActiveGitDeliverySummary)
   );
 }
 

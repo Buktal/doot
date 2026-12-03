@@ -4,17 +4,17 @@
  * ordering/collapsing, unavailable-reason recovery guidance, and create-PR submit guards.
  */
 import { describe, expect, test } from "bun:test";
-import type {
-  PreparePullRequestResult,
-  PullRequestCheck,
-  PullRequestSnapshot,
-  PullRequestUnavailableReason,
+import {
+  PR_CACHE_TTL_MS,
+  type PreparePullRequestResult,
+  type PullRequestCheck,
+  type PullRequestSnapshot,
+  type PullRequestUnavailableReason,
 } from "@pamu/contracts";
 import {
   evaluatePullRequestCreateGuard,
   formatPullRequestBranchRange,
   groupPullRequestChecks,
-  PULL_REQUEST_REFRESH_COOLDOWN_MS,
   resolveCheckStatusMeta,
   resolveChecksStateMeta,
   resolvePullRequestStateMeta,
@@ -98,8 +98,8 @@ function makePr(
 }
 
 describe("pullRequestModel", () => {
-  test("exports the 60-second visibility refresh cooldown constant", () => {
-    expect(PULL_REQUEST_REFRESH_COOLDOWN_MS).toBe(60_000);
+  test("consumes the Rust-sourced 60-second PR cache TTL constant from @pamu/contracts", () => {
+    expect(PR_CACHE_TTL_MS).toBe(60_000);
   });
 
   test("maps PR lifecycle states and draft flag to semantic badge tones and valid i18n keys", () => {

@@ -115,6 +115,7 @@ describe("createAppLifecycleCommands", () => {
           worktreePath: "/wt/12345678/pamu",
         },
       ],
+      activeGitDeliveries: [],
     };
     fake.emit(EXIT_PROMPT_EVENT, validExit);
     fake.emit(EXIT_SETTLING_EVENT, null);

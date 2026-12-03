@@ -3,6 +3,8 @@
 
 use std::{
     collections::HashMap,
+    future::Future,
+    pin::Pin,
     sync::{
         Arc, Mutex as StdMutex,
         atomic::{AtomicBool, Ordering},
@@ -14,6 +16,9 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::types::{ActiveGitDeliverySummary, GitDeliveryKind};
+
+/// Maximum wait during runtime shutdown for cancelled remote deliveries to unwind cleanly.
+const DELIVERY_SHUTDOWN_DRAIN_BUDGET: Duration = Duration::from_secs(3);
 
 /// Runtime-internal provider supplying active remote Git delivery summaries to `AgentRuntime::exit_summary`.
 pub(crate) trait GitDeliveryExitSummaryProvider: Send + Sync {
@@ -173,6 +178,26 @@ impl ActiveGitDeliveryRegistry {
             }
         })
         .await;
+    }
+
+    /// Returns a weak async shutdown callback cancelling all active remote deliveries and draining briefly.
+    pub(crate) fn weak_shutdown_callback(
+        self: &Arc<Self>,
+    ) -> impl Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static {
+        let weak = Arc::downgrade(self);
+        move || {
+            let upgraded = weak.upgrade();
+            Box::pin(async move {
+                if let Some(registry) = upgraded {
+                    let cancelled = registry.cancel_all();
+                    if cancelled > 0 {
+                        registry
+                            .wait_until_drained(DELIVERY_SHUTDOWN_DRAIN_BUDGET)
+                            .await;
+                    }
+                }
+            })
+        }
     }
 
     /// Projects all currently active remote deliveries into sorted `ActiveGitDeliverySummary` items.

@@ -4,7 +4,10 @@
  * with 50-commit truncation notice, default-branch secondary confirmation guard,
  * and structured `GitPushFailureKind` recovery with copyable sanitized details.
  */
-import type { GitPushPreview } from "@pamu/contracts";
+import {
+  GIT_PUSH_PREVIEW_MAX_COMMITS,
+  type GitPushPreview,
+} from "@pamu/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -189,15 +192,42 @@ export function GitPushVerificationCard({
   );
 }
 
-// Renders up to 50 outgoing commits awaiting push alongside any cap-truncation note.
+// Formats a Unix commit timestamp (seconds or ms) into a compact locale-aware date/time label.
+function formatCommitAuthoredAt(
+  authoredAt: number,
+  locale: string,
+): { label: string; iso: string } | null {
+  if (!Number.isFinite(authoredAt) || authoredAt <= 0) {
+    return null;
+  }
+  const timestampMs =
+    authoredAt >= 1_000_000_000_000 ? authoredAt : authoredAt * 1000;
+  const date = new Date(timestampMs);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const label = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+  return { label, iso: date.toISOString() };
+}
+
+// Renders up to `GIT_PUSH_PREVIEW_MAX_COMMITS` outgoing commits awaiting push alongside any cap-truncation note.
 export function GitPushCommitsSection({
   preview,
 }: {
   preview: GitPushPreview;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const visibleCommits = preview.commits.slice(0, GIT_PUSH_PREVIEW_MAX_COMMITS);
+  const isTruncated =
+    preview.commitsTruncated ||
+    preview.commits.length > GIT_PUSH_PREVIEW_MAX_COMMITS;
 
-  if (preview.commits.length === 0) {
+  if (visibleCommits.length === 0) {
     if (!preview.setUpstream && preview.aheadCount === 0) {
       return (
         <StatusAlert
@@ -229,32 +259,47 @@ export function GitPushCommitsSection({
         data-testid="git-push-commits-list"
         className="max-h-40 divide-y divide-border-subtle overflow-y-auto rounded-xl border border-border-subtle bg-card"
       >
-        {preview.commits.map((commit) => (
-          <div
-            key={commit.oid}
-            className="flex items-baseline justify-between gap-2.5 px-3 py-2"
-          >
-            <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <span className="shrink-0 font-mono text-ui-xs tabular-nums text-muted-foreground">
-                {commit.shortOid}
-              </span>
-              <span className="min-w-0 truncate text-ui-control text-card-foreground">
-                {commit.subject}
-              </span>
+        {visibleCommits.map((commit) => {
+          const authored = formatCommitAuthoredAt(
+            commit.authoredAt,
+            i18n.language || "en-US",
+          );
+          return (
+            <div
+              key={commit.oid}
+              className="flex items-baseline justify-between gap-2.5 px-3 py-2"
+            >
+              <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                <span className="shrink-0 font-mono text-ui-xs tabular-nums text-muted-foreground">
+                  {commit.shortOid}
+                </span>
+                <span className="min-w-0 truncate text-ui-control text-card-foreground">
+                  {commit.subject}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-baseline gap-2 text-ui-xs text-subtle-foreground">
+                <span className="max-w-28 truncate">{commit.authorName}</span>
+                {authored && (
+                  <time
+                    dateTime={authored.iso}
+                    data-testid="git-push-commit-time"
+                    className="shrink-0 font-mono tabular-nums"
+                  >
+                    {authored.label}
+                  </time>
+                )}
+              </div>
             </div>
-            <span className="shrink-0 text-ui-xs text-subtle-foreground">
-              {commit.authorName}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
-      {preview.commitsTruncated && (
+      {isTruncated && (
         <p
           data-testid="git-push-commits-truncated"
           className="m-0 text-ui-xs text-muted-foreground"
         >
           {t("git.pushCommitsTruncatedNote", {
-            shown: preview.commits.length,
+            shown: visibleCommits.length,
             total: preview.aheadCount,
           })}
         </p>

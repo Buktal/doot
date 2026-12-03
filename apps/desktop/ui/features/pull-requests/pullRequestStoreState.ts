@@ -110,7 +110,6 @@ export interface PullRequestStoreState {
   setBody: (body: string) => void;
   setDraft: (draft: boolean) => void;
   submitCreatePullRequest: () => Promise<boolean>;
-  reset: () => void;
 }
 
 export const EMPTY_ROOT_SLICE: ExecutionRootPullRequestSlice = {

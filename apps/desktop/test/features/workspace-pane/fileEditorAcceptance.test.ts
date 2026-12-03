@@ -415,6 +415,7 @@ function createStep18Harness(
           activeTurns: [],
           pendingInteractions: [],
           unsavedFiles: [...unsavedBuffers],
+          activeGitDeliveries: [],
         });
       },
       cancelAppExit: async () => {},
@@ -1565,6 +1566,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
             activeTurns: [],
             pendingInteractions: [],
             unsavedFiles: unsaved,
+            activeGitDeliveries: [],
           },
         };
       });

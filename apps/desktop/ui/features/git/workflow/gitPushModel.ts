@@ -83,6 +83,45 @@ export function isOpenPullRequest(
   return Boolean(pr && (pr.state === "open" || pr.state === "draft"));
 }
 
+// Returns whether `upstreamBranch` tracks `currentBranch`'s own remote branch rather than an unrelated base alias (e.g. `origin/main`).
+export function hasMatchingBranchUpstream(
+  currentBranch: string | null | undefined,
+  upstreamBranch: string | null | undefined,
+  remotes?: readonly string[],
+): boolean {
+  const current = currentBranch?.trim() ?? "";
+  const upstream = upstreamBranch?.trim() ?? "";
+  if (!current || !upstream) return false;
+
+  let remoteBranch: string | null = null;
+  if (remotes && remotes.length > 0) {
+    let matchedRemote: string | null = null;
+    for (const remote of remotes) {
+      if (
+        upstream.startsWith(`${remote}/`) &&
+        (matchedRemote === null || remote.length > matchedRemote.length)
+      ) {
+        matchedRemote = remote;
+      }
+    }
+    if (matchedRemote !== null) {
+      remoteBranch = upstream.slice(matchedRemote.length + 1);
+    }
+  }
+
+  if (remoteBranch === null) {
+    const slashIndex = upstream.indexOf("/");
+    if (slashIndex <= 0) return false;
+    remoteBranch = upstream.slice(slashIndex + 1);
+  }
+  if (!remoteBranch) return false;
+
+  return (
+    remoteBranch === current ||
+    (current.endsWith(`/${remoteBranch}`) && upstream.endsWith(`/${current}`))
+  );
+}
+
 // Determines whether the composer-dock Git changes/delivery pill should be visible.
 export function shouldShowComposerGitPill(
   status: GitStatusSnapshot | null,

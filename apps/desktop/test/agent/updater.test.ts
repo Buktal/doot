@@ -135,6 +135,7 @@ describe("updater transport seam and type guards", () => {
                 activeTurns: [],
                 pendingInteractions: [],
                 unsavedFiles: [],
+                activeGitDeliveries: [],
               },
             };
           }

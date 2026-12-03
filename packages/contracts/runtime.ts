@@ -532,7 +532,7 @@ export type RollbackInterruptedRestoreResult = { txId: string, threadId: string,
  * Snapshot of active turns, pending interactions, unsaved editor buffers, in-flight worktree
  * creations, checkpoint restores, and remote Git deliveries queried by the desktop exit and update barriers.
  */
-export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, unsavedFiles: Array<UnsavedFileBufferSummary>, activeWorktreeCreations?: Array<ActiveWorktreeCreationSummary>, activeCheckpointRestores?: Array<ActiveCheckpointRestoreSummary>, activeGitDeliveries?: Array<ActiveGitDeliverySummary>, };
+export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, unsavedFiles: Array<UnsavedFileBufferSummary>, activeWorktreeCreations?: Array<ActiveWorktreeCreationSummary>, activeCheckpointRestores?: Array<ActiveCheckpointRestoreSummary>, activeGitDeliveries: Array<ActiveGitDeliverySummary>, };
 
 /**
  * Request payload for Phase-1 staging of one attachment into the managed staging area.

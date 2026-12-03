@@ -23,6 +23,7 @@ import i18n from "@/i18n";
 import { buildExecutionRootKey } from "@/lib/executionRoot";
 import { useLayoutStore } from "@/state";
 import { resetAppStateForTests } from "../../support/resetAppState";
+import { resetPullRequestStoreForTests } from "../../support/resetPullRequestStore";
 import { installTestTransports } from "../../support/transportHarness";
 
 const NOOP = () => {};
@@ -68,7 +69,9 @@ function makeToolbarProps(
     visibleCount: 2,
     totalChangeCount: 3,
     aheadCount: 2,
-    hasUpstream: true,
+    currentBranch: "feat/ticket-114",
+    upstreamBranch: "origin/feat/ticket-114",
+    remotes: ["origin"],
     hasRemotes: true,
     detachedHead: false,
     branchPullRequest: null,
@@ -118,7 +121,7 @@ function extractButtonTag(html: string, testId: string): string {
 }
 
 afterEach(async () => {
-  pullRequestStore.getState().reset();
+  resetPullRequestStoreForTests();
   resetAppStateForTests();
   await i18n.changeLanguage("zh-CN");
 });
@@ -139,16 +142,33 @@ describe("WorkspaceChangesToolbar Push & PR integration", () => {
     expect(html).not.toContain('data-testid="git-changes-pr-status-trigger"');
   });
 
-  test("disables Push when tracked & up-to-date and disables both Push & Create PR when detached or write-lease busy", async () => {
+  test("disables Push when tracked & up-to-date, allows Publish on alias upstream (origin/main) with aheadCount === 0 (S6), and disables when detached", async () => {
     const upToDateHtml = await renderToolbar(
       "en-US",
-      makeToolbarProps({ aheadCount: 0, hasUpstream: true }),
+      makeToolbarProps({
+        aheadCount: 0,
+        currentBranch: "feat/ticket-114",
+        upstreamBranch: "origin/feat/ticket-114",
+      }),
     );
     expect(
       extractButtonTag(upToDateHtml, "git-changes-push-trigger"),
     ).toContain('disabled=""');
     expect(
       extractButtonTag(upToDateHtml, "git-changes-create-pr-trigger"),
+    ).not.toContain('disabled=""');
+
+    // Alias-upstream feature branch (`feat/foo` tracking `origin/main`) with 0 ahead MUST keep Push enabled.
+    const aliasUpstreamHtml = await renderToolbar(
+      "en-US",
+      makeToolbarProps({
+        aheadCount: 0,
+        currentBranch: "feat/foo",
+        upstreamBranch: "origin/main",
+      }),
+    );
+    expect(
+      extractButtonTag(aliasUpstreamHtml, "git-changes-push-trigger"),
     ).not.toContain('disabled=""');
 
     const detachedHtml = await renderToolbar(

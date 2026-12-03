@@ -3,6 +3,7 @@
  * 60-second visibility cooldown throttling with explicit `forceRefresh`, pre-flight PR
  * preparation, duplicate-safe PR creation, reverse linked-thread lookups, and popover/dialog state.
  */
+import { PR_CACHE_TTL_MS } from "@pamu/contracts";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import {
@@ -15,10 +16,7 @@ import { gitWorkflowStore } from "@/features/git";
 import { formatCommandFailureParts } from "@/i18n";
 import { normalizeWorktreePath } from "@/lib/executionRoot";
 import { upsertLruRecord } from "@/lib/utils";
-import {
-  evaluatePullRequestCreateGuard,
-  PULL_REQUEST_REFRESH_COOLDOWN_MS,
-} from "./pullRequestModel";
+import { evaluatePullRequestCreateGuard } from "./pullRequestModel";
 import {
   buildLinkedThreadsKey,
   buildStatusFromSnapshot,
@@ -48,6 +46,19 @@ const defaultTransport: PullRequestStoreTransport = {
   createPullRequest,
   listPullRequestLinkedThreads,
 };
+
+// Returns whether an execution-root PR slice is still within its refresh/backoff cooldown window.
+function isWithinRefreshCooldown(
+  slice: ExecutionRootPullRequestSlice,
+  branchName: string,
+  nowMs: number,
+): boolean {
+  if (slice.branchName !== branchName || slice.lastFetchedAt === null) {
+    return false;
+  }
+  const cooldownMs = Math.max(PR_CACHE_TTL_MS, slice.status?.retryAfterMs ?? 0);
+  return nowMs - slice.lastFetchedAt < cooldownMs;
+}
 
 // Creates an isolated per-ExecutionRoot pull-request store with injectable transport and clock.
 export function createPullRequestStore(
@@ -272,10 +283,11 @@ export function createPullRequestStore(
       refreshBranchStatus: async (options) => {
         const forceRefresh = options?.forceRefresh ?? false;
         const state = get();
-        const rootKey = state.activeRootKey;
-        const workspaceId = state.activeWorkspaceId;
-        const branchName = state.activeBranch;
-
+        const {
+          activeRootKey: rootKey,
+          activeWorkspaceId: workspaceId,
+          activeBranch: branchName,
+        } = state;
         if (
           !rootKey ||
           !workspaceId ||
@@ -291,16 +303,9 @@ export function createPullRequestStore(
           state.byRoot,
           rootKey,
         );
-        const nowMs = clock();
-        const cooldownMs = Math.max(
-          PULL_REQUEST_REFRESH_COOLDOWN_MS,
-          existingSlice.status?.retryAfterMs ?? 0,
-        );
         if (
           !forceRefresh &&
-          existingSlice.branchName === branchName &&
-          existingSlice.lastFetchedAt !== null &&
-          nowMs - existingSlice.lastFetchedAt < cooldownMs
+          isWithinRefreshCooldown(existingSlice, branchName, clock())
         ) {
           return existingSlice.status;
         }
@@ -308,7 +313,6 @@ export function createPullRequestStore(
         const nextGen = (statusGenByRoot.get(rootKey) ?? 0) + 1;
         statusGenByRoot.set(rootKey, nextGen);
         const expectedRootGen = activeRootGen;
-
         patchRootSlice(rootKey, (prev) => ({
           ...prev,
           branchName,
@@ -324,10 +328,7 @@ export function createPullRequestStore(
             threadId: state.activeThreadId,
             forceRefresh,
           });
-          if (statusGenByRoot.get(rootKey) !== nextGen) {
-            return null;
-          }
-          // Reject stale response if the branch on this root already changed.
+          if (statusGenByRoot.get(rootKey) !== nextGen) return null;
           const latest = get();
           if (
             latest.activeRootKey === rootKey &&
@@ -357,9 +358,7 @@ export function createPullRequestStore(
           }
           return result;
         } catch (error) {
-          if (statusGenByRoot.get(rootKey) !== nextGen) {
-            return null;
-          }
+          if (statusGenByRoot.get(rootKey) !== nextGen) return null;
           const parts = formatCommandFailureParts(error);
           patchRootSlice(rootKey, (prev) => ({
             ...prev,
@@ -586,17 +585,6 @@ export function createPullRequestStore(
           });
           return false;
         }
-      },
-
-      // Resets all pull-request state cleanly (primarily for test isolation).
-      reset: () => {
-        activeRootGen += 1;
-        dialogSessionGen += 1;
-        prepareGen += 1;
-        statusGenByRoot.clear();
-        linkedThreadsGenByRoot.clear();
-        onPullRequestCreated = deps.onPullRequestCreated;
-        set({ ...INITIAL_PR_DATA_STATE });
       },
     };
   });

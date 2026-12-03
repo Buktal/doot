@@ -170,6 +170,46 @@ function GitPushDialogFooter({
   );
 }
 
+// Renders the post-push success banner showing branch/remote destination and any new upstream tracking.
+function GitPushSuccessBanner({
+  pushResult,
+  preview,
+}: {
+  pushResult: GitPushBranchResult;
+  preview: GitPushPreview | null;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <StatusAlert
+      tone="success"
+      data-testid="git-push-success"
+      icon={<CheckCircle2 />}
+      title={t("git.pushSuccessTitle")}
+      description={
+        <div className="flex flex-col gap-1">
+          <span>
+            {t("git.pushSuccessDescription", {
+              localBranch: pushResult.localBranch ?? preview?.localBranch ?? "",
+              remote: pushResult.remoteName ?? preview?.remoteName ?? "",
+              targetBranch:
+                pushResult.targetBranch ?? preview?.targetBranch ?? "",
+            })}
+          </span>
+          {pushResult.setUpstream && pushResult.upstreamBranch && (
+            <span className="font-mono text-ui-xs">
+              {t("git.pushSuccessUpstreamNote", {
+                upstream: pushResult.upstreamBranch,
+              })}
+            </span>
+          )}
+        </div>
+      }
+      className="rounded-xl py-3"
+    />
+  );
+}
+
 // Renders preview loading, preview error, unavailable state, or push-success banners.
 function GitPushOutcomeBanners({
   preview,
@@ -264,33 +304,7 @@ function GitPushOutcomeBanners({
       )}
 
       {pushResult?.ok && (
-        <StatusAlert
-          tone="success"
-          data-testid="git-push-success"
-          icon={<CheckCircle2 />}
-          title={t("git.pushSuccessTitle")}
-          description={
-            <div className="flex flex-col gap-1">
-              <span>
-                {t("git.pushSuccessDescription", {
-                  localBranch:
-                    pushResult.localBranch ?? preview?.localBranch ?? "",
-                  remote: pushResult.remoteName ?? preview?.remoteName ?? "",
-                  targetBranch:
-                    pushResult.targetBranch ?? preview?.targetBranch ?? "",
-                })}
-              </span>
-              {pushResult.setUpstream && pushResult.upstreamBranch && (
-                <span className="font-mono text-ui-xs">
-                  {t("git.pushSuccessUpstreamNote", {
-                    upstream: pushResult.upstreamBranch,
-                  })}
-                </span>
-              )}
-            </div>
-          }
-          className="rounded-xl py-3"
-        />
+        <GitPushSuccessBanner pushResult={pushResult} preview={preview} />
       )}
     </>
   );
@@ -371,40 +385,25 @@ function GitPushReadyContent({
 }
 
 // Pure dialog body shared between the host-mounted Push modal and static-markup unit tests.
-export function GitPushDialogBody({
-  preview,
-  previewLoading,
-  previewError,
-  previewErrorId,
-  selectedRemote,
-  confirmDefaultBranch,
-  writeLeaseBusy,
-  pushing,
-  cancellingPush,
-  pushResult,
-  pushFailure,
-  activeBranchPullRequest,
-  onSelectRemote,
-  onRefreshPreview,
-  onConfirmDefaultBranchChange,
-  onSwitchToCreateBranch,
-  onSubmit,
-  onCancelActivePush,
-  onOpenPullRequest,
-  onClose,
-}: GitPushDialogBodyProps) {
+export function GitPushDialogBody(props: GitPushDialogBodyProps) {
   const { t } = useTranslation();
 
   const guard = useMemo(
     () =>
       evaluatePushSubmitGuard({
-        preview,
-        confirmDefaultBranch,
-        writeLeaseBusy,
-        pushing,
-        previewLoading,
+        preview: props.preview,
+        confirmDefaultBranch: props.confirmDefaultBranch,
+        writeLeaseBusy: props.writeLeaseBusy,
+        pushing: props.pushing,
+        previewLoading: props.previewLoading,
       }),
-    [confirmDefaultBranch, preview, previewLoading, pushing, writeLeaseBusy],
+    [
+      props.confirmDefaultBranch,
+      props.preview,
+      props.previewLoading,
+      props.pushing,
+      props.writeLeaseBusy,
+    ],
   );
 
   return (
@@ -415,7 +414,7 @@ export function GitPushDialogBody({
           <span>{t("git.pushDialogTitle")}</span>
         </AppDialogTitle>
         <AppDialogDescription>
-          {preview?.setUpstream
+          {props.preview?.setUpstream
             ? t("git.pushDialogDescriptionPublish")
             : t("git.pushDialogDescriptionTracked")}
         </AppDialogDescription>
@@ -423,29 +422,29 @@ export function GitPushDialogBody({
 
       <div className="flex flex-col gap-3.5 px-6 pb-6">
         <GitPushOutcomeBanners
-          preview={preview}
-          previewLoading={previewLoading}
-          previewError={previewError}
-          previewErrorId={previewErrorId}
-          pushResult={pushResult}
-          onRefreshPreview={onRefreshPreview}
-          onSwitchToCreateBranch={onSwitchToCreateBranch}
+          preview={props.preview}
+          previewLoading={props.previewLoading}
+          previewError={props.previewError}
+          previewErrorId={props.previewErrorId}
+          pushResult={props.pushResult}
+          onRefreshPreview={props.onRefreshPreview}
+          onSwitchToCreateBranch={props.onSwitchToCreateBranch}
         />
 
-        {preview?.available && !pushResult?.ok && (
+        {props.preview?.available && !props.pushResult?.ok && (
           <GitPushReadyContent
-            preview={preview}
-            selectedRemote={selectedRemote}
-            confirmDefaultBranch={confirmDefaultBranch}
-            writeLeaseBusy={writeLeaseBusy}
-            disabled={pushing || previewLoading}
-            onSelectRemote={onSelectRemote}
-            onConfirmDefaultBranchChange={onConfirmDefaultBranchChange}
-            onSwitchToCreateBranch={onSwitchToCreateBranch}
+            preview={props.preview}
+            selectedRemote={props.selectedRemote}
+            confirmDefaultBranch={props.confirmDefaultBranch}
+            writeLeaseBusy={props.writeLeaseBusy}
+            disabled={props.pushing || props.previewLoading}
+            onSelectRemote={props.onSelectRemote}
+            onConfirmDefaultBranchChange={props.onConfirmDefaultBranchChange}
+            onSwitchToCreateBranch={props.onSwitchToCreateBranch}
           />
         )}
 
-        {pushing && (
+        {props.pushing && (
           <StatusAlert
             tone="info"
             data-testid="git-push-in-progress"
@@ -456,22 +455,22 @@ export function GitPushDialogBody({
           />
         )}
 
-        {pushFailure && !pushing && (
-          <GitPushFailureSection failure={pushFailure} />
+        {props.pushFailure && !props.pushing && (
+          <GitPushFailureSection failure={props.pushFailure} />
         )}
 
         <GitPushDialogFooter
-          preview={preview}
-          pushing={pushing}
-          cancellingPush={cancellingPush}
-          pushResult={pushResult}
-          pushFailure={pushFailure}
-          activeBranchPullRequest={activeBranchPullRequest}
+          preview={props.preview}
+          pushing={props.pushing}
+          cancellingPush={props.cancellingPush}
+          pushResult={props.pushResult}
+          pushFailure={props.pushFailure}
+          activeBranchPullRequest={props.activeBranchPullRequest}
           canSubmit={guard.canSubmit}
-          onCancelActivePush={onCancelActivePush}
-          onOpenPullRequest={onOpenPullRequest}
-          onSubmit={onSubmit}
-          onClose={onClose}
+          onCancelActivePush={props.onCancelActivePush}
+          onOpenPullRequest={props.onOpenPullRequest}
+          onSubmit={props.onSubmit}
+          onClose={props.onClose}
         />
       </div>
     </>

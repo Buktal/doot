@@ -56,6 +56,7 @@ import i18n from "@/i18n";
 import { createExecutionRootTarget } from "@/lib/executionRoot";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import { resetAppStateForTests } from "../../support/resetAppState";
+import { resetPullRequestStoreForTests } from "../../support/resetPullRequestStore";
 import { installTestTransports } from "../../support/transportHarness";
 
 const NOOP = () => {};
@@ -325,7 +326,7 @@ function syncStoresFromWorkspaceGit(threadId: string | null): void {
 afterEach(async () => {
   workspaceGitStore.getState().reset();
   gitWorkflowStore.getState().reset();
-  pullRequestStore.getState().reset();
+  resetPullRequestStoreForTests();
   resetAppStateForTests();
   await i18n.changeLanguage("zh-CN");
 });
@@ -426,7 +427,9 @@ describe("Step 21 Git remote delivery cross-feature wiring", () => {
         visibleCount: 1,
         totalChangeCount: 1,
         aheadCount: 0,
-        hasUpstream: true,
+        currentBranch: "feat/delivery-wiring",
+        upstreamBranch: "origin/feat/delivery-wiring",
+        remotes: ["origin"],
         hasRemotes: true,
         detachedHead: false,
         branchPullRequest: null,
@@ -896,7 +899,9 @@ describe("Step 21 Git remote delivery cross-feature wiring", () => {
         visibleCount: 0,
         totalChangeCount: 0,
         aheadCount: 0,
-        hasUpstream: true,
+        currentBranch: "feat/delivery-wiring",
+        upstreamBranch: "origin/feat/delivery-wiring",
+        remotes: ["origin"],
         hasRemotes: true,
         detachedHead: false,
         branchPullRequest: prSlice.status?.pullRequest ?? null,

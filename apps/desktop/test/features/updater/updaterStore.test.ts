@@ -77,6 +77,7 @@ function makeBusyExitSummary(): RuntimeExitSummary {
       },
     ],
     unsavedFiles: [],
+    activeGitDeliveries: [],
   };
 }
 
@@ -510,6 +511,7 @@ describe("updaterFormat helpers", () => {
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: [],
+      activeGitDeliveries: [],
     });
     await useLifecycleStore.getState().cancelExit();
     expect(useLifecycleStore.getState().exitPrompt).toBeNull();

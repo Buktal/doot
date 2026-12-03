@@ -10,7 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 
 const statusAlertVariants = cva(
-  "flex flex-wrap items-start justify-between gap-2.5 rounded-lg border px-3 py-2 text-ui-sm [&>svg]:hidden",
+  "flex flex-wrap items-start justify-between gap-2.5 rounded-lg border px-3 py-2 [&>svg]:hidden",
   {
     variants: {
       tone: {
@@ -24,8 +24,8 @@ const statusAlertVariants = cva(
           "border-destructive bg-destructive-surface text-destructive-surface-foreground",
       },
       density: {
-        default: "px-3 py-2 text-ui-sm",
-        compact: "px-2.5 py-1.5 text-ui-xs",
+        default: "px-3 py-2",
+        compact: "px-2.5 py-1.5",
       },
     },
     defaultVariants: {
@@ -34,6 +34,18 @@ const statusAlertVariants = cva(
     },
   },
 );
+
+const statusAlertBodyVariants = cva("flex min-w-0 flex-1 items-start gap-2", {
+  variants: {
+    density: {
+      default: "text-ui-sm",
+      compact: "text-ui-xs",
+    },
+  },
+  defaultVariants: {
+    density: "default",
+  },
+});
 
 const statusAlertIconVariants = cva("mt-0.5 shrink-0 [&_svg]:size-3.5", {
   variants: {
@@ -88,7 +100,7 @@ export function StatusAlert({
       className={cn(statusAlertVariants({ tone, density }), className)}
       {...props}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-2">
+      <div className={statusAlertBodyVariants({ density })}>
         {icon ? (
           <span
             aria-hidden="true"

@@ -301,8 +301,18 @@ describe("isRuntimeExitSummary", () => {
             missingOnDisk: false,
           },
         ],
+        activeGitDeliveries: [],
       }),
     ).toBe(true);
+    // Missing required `activeGitDeliveries` array must be rejected.
+    expect(
+      isRuntimeExitSummary({
+        shuttingDown: false,
+        activeTurns: [],
+        pendingInteractions: [],
+        unsavedFiles: [],
+      }),
+    ).toBe(false);
     expect(isRuntimeExitSummary(null)).toBe(false);
     expect(isRuntimeExitSummary({ shuttingDown: "no" })).toBe(false);
     expect(

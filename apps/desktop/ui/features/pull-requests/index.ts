@@ -32,8 +32,6 @@ export {
   formatPullRequestBranchRange,
   type GroupedPullRequestChecks,
   groupPullRequestChecks,
-  isPullRequestOpen,
-  PULL_REQUEST_REFRESH_COOLDOWN_MS,
   type PullRequestChecksStateMeta,
   type PullRequestCreateBlockReason,
   type PullRequestCreateGuard,

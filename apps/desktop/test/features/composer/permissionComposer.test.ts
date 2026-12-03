@@ -135,6 +135,7 @@ describe("queued turn status, projection, and per-thread permission isolation", 
         ],
         pendingInteractions: [],
         unsavedFiles: [],
+        activeGitDeliveries: [],
       }),
     ).toBe(true);
   });

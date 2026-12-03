@@ -805,7 +805,7 @@ mod remote_push_tests {
         let (services, ws_id) = open_services_with_workspace(root.path(), &work).await;
         let invalidated = Arc::new(AtomicUsize::new(0));
         let invalidated_hook = Arc::clone(&invalidated);
-        services.git.set_push_succeeded_hook(Arc::new(move |_, _| {
+        services.git.set_push_succeeded_hook(Arc::new(move |_| {
             invalidated_hook.fetch_add(1, Ordering::SeqCst);
         }));
 
@@ -1111,6 +1111,110 @@ mod remote_push_tests {
         assert_eq!(
             after_shutdown.failure_kind,
             Some(GitPushFailureKind::Cancelled)
+        );
+    }
+
+    /// Regression (S4): Verifies post-push invalidation targets include both distinct fetch/push
+    /// remote URLs (`remote.origin.pushurl`) and both `local_branch` and `target_branch` when a
+    /// branch tracks a differently named remote branch via `branch.<name>.merge`.
+    #[tokio::test]
+    async fn push_reports_both_fetch_and_push_urls_and_local_and_target_branches_for_invalidation()
+    {
+        let (root, bare, work) = setup_repo_with_bare_remote();
+        // Configure a slash-bearing remote (`mirror/team`) with distinct fetch URL and local bare
+        // `pushurl` so `team/feat/x` resolves as an upstream alias of `mirror/team/feat/x`,
+        // producing distinct `local_branch` ("team/feat/x") and `target_branch` ("feat/x").
+        run_git(
+            &work,
+            &[
+                "remote",
+                "add",
+                "mirror/team",
+                "https://github.com/Buktal/pamu.git",
+            ],
+        );
+        run_git(
+            &work,
+            &[
+                "remote",
+                "set-url",
+                "--push",
+                "mirror/team",
+                &bare.to_string_lossy(),
+            ],
+        );
+
+        run_git(&work, &["checkout", "-b", "team/feat/x"]);
+        fs::write(work.join("s4.txt"), "s4\n").unwrap();
+        run_git(&work, &["add", "s4.txt"]);
+        run_git(&work, &["commit", "-m", "s4 change"]);
+        run_git(
+            &work,
+            &["config", "branch.team/feat/x.remote", "mirror/team"],
+        );
+        run_git(
+            &work,
+            &["config", "branch.team/feat/x.merge", "refs/heads/feat/x"],
+        );
+        run_git(
+            &work,
+            &["update-ref", "refs/remotes/mirror/team/feat/x", "HEAD~1"],
+        );
+
+        let (services, ws_id) = open_services_with_workspace(root.path(), &work).await;
+        let captured = Arc::new(std::sync::Mutex::new(None));
+        let captured_hook = Arc::clone(&captured);
+        services
+            .git
+            .set_push_succeeded_hook(Arc::new(move |targets| {
+                *captured_hook.lock().unwrap() = Some(targets.clone());
+            }));
+
+        let pushed = services
+            .git
+            .push_git_branch(GitPushBranchRequest {
+                workspace_id: ws_id,
+                worktree_path: None,
+                operation_id: Some("op-s4-invalidation".into()),
+                expected_branch: "team/feat/x".into(),
+                remote_name: None,
+                set_upstream: false,
+                confirm_default_branch: false,
+            })
+            .await
+            .unwrap();
+        assert!(pushed.ok, "push failed: {:?}", pushed.message);
+
+        let targets = captured
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("push succeeded hook must fire");
+        assert!(
+            targets
+                .remote_urls
+                .iter()
+                .any(|u| u == "https://github.com/Buktal/pamu.git"),
+            "expected fetch URL in invalidation targets: {:?}",
+            targets.remote_urls
+        );
+        assert!(
+            targets
+                .remote_urls
+                .iter()
+                .any(|u| u == &bare.to_string_lossy()),
+            "expected push URL in invalidation targets: {:?}",
+            targets.remote_urls
+        );
+        assert!(
+            targets.branches.iter().any(|b| b == "team/feat/x"),
+            "expected local_branch in invalidation targets: {:?}",
+            targets.branches
+        );
+        assert!(
+            targets.branches.iter().any(|b| b == "feat/x"),
+            "expected target_branch in invalidation targets: {:?}",
+            targets.branches
         );
     }
 }

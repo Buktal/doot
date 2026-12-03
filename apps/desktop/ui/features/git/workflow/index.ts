@@ -30,6 +30,7 @@ export {
   evaluatePushSubmitGuard,
   formatPushFailureDetails,
   type GitPushFailureState,
+  hasMatchingBranchUpstream,
   isOpenPullRequest,
   mapCommandFailureCodeToPushFailureKind,
   OPEN_PULL_REQUEST_DIALOG_EVENT,

@@ -27,6 +27,7 @@ const PR_SUGGESTION_MAX_COMMITS: usize = 20;
 pub(crate) struct ResolvedPushPlan {
     pub local_branch: String,
     pub remote_name: String,
+    pub raw_fetch_url: Option<String>,
     pub raw_remote_url: String,
     pub redacted_remote_url: String,
     pub target_branch: String,
@@ -172,25 +173,24 @@ pub(crate) fn read_porcelain_branch_status(
     Ok(parse_status_porcelain_v2(&output.stdout_lossy()))
 }
 
-/// Resolves the controlled push plan or returns an unavailable `GitPushPreview` explaining why push cannot proceed.
-pub(crate) fn resolve_push_plan(
+/// Validates detached HEAD, configured remotes, and any explicit remote override before planning a push.
+fn validate_push_preconditions<'a>(
     cli: &GitCli,
     repo_root: &Path,
-    remote_override: Option<&str>,
-) -> Result<Result<ResolvedPushPlan, GitPushPreview>, RuntimeError> {
-    let parsed = read_porcelain_branch_status(cli, repo_root)?;
+    parsed: &ParsedPorcelainStatus,
+    available_remotes: &[String],
+    remote_override: Option<&'a str>,
+) -> Result<(String, Option<&'a str>), Box<GitPushPreview>> {
     let dirty = !parsed.entries.is_empty();
-    let available_remotes = read_local_remotes(cli, repo_root);
-
     if parsed.detached_head || parsed.branch_name.is_none() {
-        let primary = resolve_primary_remote(cli, repo_root, None, &available_remotes);
+        let primary = resolve_primary_remote(cli, repo_root, None, available_remotes);
         let default_branch = read_default_branch(cli, repo_root, primary.as_deref());
-        return Ok(Err(unavailable_preview(
+        return Err(Box::new(unavailable_preview(
             GitPushFailureKind::DetachedHead,
             "Cannot push from a detached HEAD state",
             None,
             default_branch,
-            available_remotes,
+            available_remotes.to_vec(),
             dirty,
         )));
     }
@@ -204,11 +204,11 @@ pub(crate) fn resolve_push_plan(
             "No Git remote is configured for this repository",
             Some(local_branch),
             default_branch,
-            available_remotes,
+            available_remotes.to_vec(),
             dirty,
         );
         preview.is_default_branch = is_default;
-        return Ok(Err(preview));
+        return Err(Box::new(preview));
     }
 
     let trimmed_override = remote_override
@@ -218,15 +218,39 @@ pub(crate) fn resolve_push_plan(
         && !available_remotes.iter().any(|remote| remote == requested)
     {
         let default_branch = read_default_branch(cli, repo_root, None);
-        return Ok(Err(unavailable_preview(
+        return Err(Box::new(unavailable_preview(
             GitPushFailureKind::NoRemote,
             format!("Configured Git remote '{requested}' was not found"),
             Some(local_branch),
             default_branch,
-            available_remotes,
+            available_remotes.to_vec(),
             dirty,
         )));
     }
+
+    Ok((local_branch, trimmed_override))
+}
+
+/// Resolves the controlled push plan or returns an unavailable `GitPushPreview` explaining why push cannot proceed.
+pub(crate) fn resolve_push_plan(
+    cli: &GitCli,
+    repo_root: &Path,
+    remote_override: Option<&str>,
+) -> Result<Result<ResolvedPushPlan, GitPushPreview>, RuntimeError> {
+    let parsed = read_porcelain_branch_status(cli, repo_root)?;
+    let dirty = !parsed.entries.is_empty();
+    let available_remotes = read_local_remotes(cli, repo_root);
+
+    let (local_branch, trimmed_override) = match validate_push_preconditions(
+        cli,
+        repo_root,
+        &parsed,
+        &available_remotes,
+        remote_override,
+    ) {
+        Ok(validated) => validated,
+        Err(unavailable) => return Ok(Err(*unavailable)),
+    };
 
     let (remote_name, target_branch, set_upstream, uses_existing_own_upstream) =
         determine_push_mapping(
@@ -238,9 +262,13 @@ pub(crate) fn resolve_push_plan(
             &available_remotes,
         );
 
-    let raw_remote_url = read_remote_url(cli, repo_root, &remote_name, true).unwrap_or_default();
+    let raw_fetch_url = read_remote_url(cli, repo_root, &remote_name, false);
+    let raw_remote_url = read_remote_url(cli, repo_root, &remote_name, true)
+        .or_else(|| raw_fetch_url.clone())
+        .unwrap_or_default();
     let redacted_remote_url = redact_remote_url_credentials(&raw_remote_url);
     let forge_kind = parse_remote_repository(&raw_remote_url)
+        .or_else(|| raw_fetch_url.as_deref().and_then(parse_remote_repository))
         .map(|repo| repo.forge_kind)
         .unwrap_or(PullRequestForgeKind::Unknown);
     let default_branch = read_default_branch(cli, repo_root, Some(&remote_name));
@@ -264,6 +292,7 @@ pub(crate) fn resolve_push_plan(
     Ok(Ok(ResolvedPushPlan {
         local_branch,
         remote_name,
+        raw_fetch_url,
         raw_remote_url,
         redacted_remote_url,
         target_branch,

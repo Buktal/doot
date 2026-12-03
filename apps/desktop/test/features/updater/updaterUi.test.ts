@@ -251,6 +251,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
           },
         ],
         unsavedFiles: [],
+        activeGitDeliveries: [],
       },
     };
     const confirmHtml = await renderInLocale(

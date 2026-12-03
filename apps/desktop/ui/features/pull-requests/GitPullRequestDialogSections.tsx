@@ -213,7 +213,34 @@ export function GitPullRequestUnavailableSection({
   );
 }
 
-// Renders `head == base`, unpushed-branch blocker, or ahead-commits push recommendation banners.
+// Renders the compact Push-first button shared by unpushed, ahead, and behind PR guard alerts.
+function PullRequestPushFirstButton({
+  testId,
+  disabled,
+  onClick,
+}: {
+  testId: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="xs"
+      disabled={disabled}
+      data-testid={testId}
+      onClick={onClick}
+      className="border-warning bg-card text-foreground"
+    >
+      <CloudUpload />
+      <span>{t("pullRequests.pushBranchFirstAction")}</span>
+    </Button>
+  );
+}
+
+// Renders `head == base`, unpushed-branch blocker, ahead-commits, or behind-remote warning banners.
 export function GitPullRequestBranchGuards({
   prepare,
   baseBranch,
@@ -255,18 +282,11 @@ export function GitPullRequestBranchGuards({
           description={t("pullRequests.branchNotPushedDescription")}
           className="rounded-xl py-2.5"
           action={
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
+            <PullRequestPushFirstButton
+              testId="pr-push-first-action"
               disabled={disabled}
-              data-testid="pr-push-first-action"
               onClick={onPushBranchFirst}
-              className="border-warning bg-card text-foreground"
-            >
-              <CloudUpload />
-              <span>{t("pullRequests.pushBranchFirstAction")}</span>
-            </Button>
+            />
           }
         />
       )}
@@ -282,18 +302,31 @@ export function GitPullRequestBranchGuards({
           description={t("pullRequests.branchAheadDescription")}
           className="rounded-xl py-2.5"
           action={
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
+            <PullRequestPushFirstButton
+              testId="pr-push-first-action"
               disabled={disabled}
-              data-testid="pr-push-first-action"
               onClick={onPushBranchFirst}
-              className="border-warning bg-card text-foreground"
-            >
-              <CloudUpload />
-              <span>{t("pullRequests.pushBranchFirstAction")}</span>
-            </Button>
+            />
+          }
+        />
+      )}
+
+      {prepare.behindCount > 0 && (
+        <StatusAlert
+          tone="warning"
+          data-testid="pr-branch-behind-alert"
+          icon={<AlertTriangle />}
+          title={t("pullRequests.branchBehindTitle", {
+            count: prepare.behindCount,
+          })}
+          description={t("pullRequests.branchBehindDescription")}
+          className="rounded-xl py-2.5"
+          action={
+            <PullRequestPushFirstButton
+              testId="pr-behind-push-action"
+              disabled={disabled}
+              onClick={onPushBranchFirst}
+            />
           }
         />
       )}
@@ -301,23 +334,101 @@ export function GitPullRequestBranchGuards({
   );
 }
 
-// Renders the interactive PR creation form with base branch, title, body, Draft toggle, and error alert.
-export function GitPullRequestCreateForm({
-  prepare,
+// Renders the read-only head branch and editable target base branch inputs for PR creation.
+function GitPullRequestBranchRangeFields({
+  headBranch,
   baseBranch,
-  title,
-  body,
-  draft,
   disabled,
+  onBaseBranchChange,
+}: {
+  headBranch: string | null;
+  baseBranch: string;
+  disabled: boolean;
+  onBaseBranchChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-border-subtle bg-panel p-3 sm:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-1">
+        <Label className="text-ui-xs text-muted-foreground">
+          {t("pullRequests.headBranchLabel")}
+        </Label>
+        <div className="flex h-8 items-center rounded-lg border border-border-subtle bg-card px-2.5 font-mono text-ui-sm text-card-foreground">
+          <span className="truncate">{headBranch ?? "—"}</span>
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-col gap-1">
+        <Label
+          htmlFor="pr-base-branch-input"
+          className="text-ui-xs text-muted-foreground"
+        >
+          {t("pullRequests.baseBranchLabel")}
+        </Label>
+        <Input
+          id="pr-base-branch-input"
+          data-testid="pr-base-branch-input"
+          value={baseBranch}
+          disabled={disabled}
+          placeholder={t("pullRequests.baseBranchPlaceholder")}
+          onChange={(event) => onBaseBranchChange(event.target.value)}
+          className="h-8 rounded-lg border-input-border bg-input font-mono text-ui-sm text-foreground"
+        />
+      </div>
+      <p className="col-span-full m-0 text-ui-xs text-muted-foreground">
+        {t("pullRequests.baseBranchHelper")}
+      </p>
+    </div>
+  );
+}
+
+// Renders the submission error alert with optional Re-check button for auth/permission failures.
+function GitPullRequestCreateErrorAlert({
   createError,
   createErrorCode,
   createErrorId,
-  onBaseBranchChange,
-  onTitleChange,
-  onBodyChange,
-  onDraftChange,
   onRecheck,
 }: {
+  createError: string;
+  createErrorCode: CommandFailureCode | null;
+  createErrorId: string | null;
+  onRecheck: () => void;
+}) {
+  const { t } = useTranslation();
+  const showPermissionRecheck =
+    createErrorCode === "pull_request_permission_denied" ||
+    createErrorCode === "pull_request_gh_unauthenticated" ||
+    createErrorCode === "pull_request_gh_not_installed";
+
+  return (
+    <StatusAlert
+      tone="destructive"
+      data-testid="pr-create-error"
+      icon={<AlertCircle />}
+      title={t("pullRequests.createErrorTitle")}
+      description={
+        createErrorId ? `${createError} (${createErrorId})` : createError
+      }
+      className="rounded-xl py-2.5"
+      action={
+        showPermissionRecheck ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="pr-error-recheck-action"
+            onClick={onRecheck}
+          >
+            <RefreshCw />
+            <span>{t("pullRequests.recheckAction")}</span>
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+interface GitPullRequestCreateFormProps {
   prepare: PreparePullRequestResult;
   baseBranch: string;
   title: string;
@@ -332,45 +443,20 @@ export function GitPullRequestCreateForm({
   onBodyChange: (value: string) => void;
   onDraftChange: (draft: boolean) => void;
   onRecheck: () => void;
-}) {
+}
+
+// Renders the interactive PR creation form with base branch, title, body, Draft toggle, and error alert.
+export function GitPullRequestCreateForm(props: GitPullRequestCreateFormProps) {
   const { t } = useTranslation();
-  const showPermissionRecheck =
-    createErrorCode === "pull_request_permission_denied" ||
-    createErrorCode === "pull_request_gh_unauthenticated" ||
-    createErrorCode === "pull_request_gh_not_installed";
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-border-subtle bg-panel p-3 sm:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <Label className="text-ui-xs text-muted-foreground">
-            {t("pullRequests.headBranchLabel")}
-          </Label>
-          <div className="flex h-8 items-center rounded-lg border border-border-subtle bg-card px-2.5 font-mono text-ui-sm text-card-foreground">
-            <span className="truncate">{prepare.headBranch ?? "—"}</span>
-          </div>
-        </div>
-        <div className="flex min-w-0 flex-col gap-1">
-          <Label
-            htmlFor="pr-base-branch-input"
-            className="text-ui-xs text-muted-foreground"
-          >
-            {t("pullRequests.baseBranchLabel")}
-          </Label>
-          <Input
-            id="pr-base-branch-input"
-            data-testid="pr-base-branch-input"
-            value={baseBranch}
-            disabled={disabled}
-            placeholder={t("pullRequests.baseBranchPlaceholder")}
-            onChange={(event) => onBaseBranchChange(event.target.value)}
-            className="h-8 rounded-lg border-input-border bg-input font-mono text-ui-sm text-foreground"
-          />
-        </div>
-        <p className="col-span-full m-0 text-ui-xs text-muted-foreground">
-          {t("pullRequests.baseBranchHelper")}
-        </p>
-      </div>
+      <GitPullRequestBranchRangeFields
+        headBranch={props.prepare.headBranch}
+        baseBranch={props.baseBranch}
+        disabled={props.disabled}
+        onBaseBranchChange={props.onBaseBranchChange}
+      />
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="pr-title-input" className="text-ui-sm font-medium">
@@ -379,10 +465,10 @@ export function GitPullRequestCreateForm({
         <Input
           id="pr-title-input"
           data-testid="pr-title-input"
-          value={title}
-          disabled={disabled}
+          value={props.title}
+          disabled={props.disabled}
           placeholder={t("pullRequests.titlePlaceholder")}
-          onChange={(event) => onTitleChange(event.target.value)}
+          onChange={(event) => props.onTitleChange(event.target.value)}
           className="rounded-lg border-input-border bg-input text-ui-control text-foreground"
         />
       </div>
@@ -394,10 +480,10 @@ export function GitPullRequestCreateForm({
         <Textarea
           id="pr-body-input"
           data-testid="pr-body-input"
-          value={body}
-          disabled={disabled}
+          value={props.body}
+          disabled={props.disabled}
           placeholder={t("pullRequests.bodyPlaceholder")}
-          onChange={(event) => onBodyChange(event.target.value)}
+          onChange={(event) => props.onBodyChange(event.target.value)}
           className="field-sizing-fixed min-h-24 max-h-44 rounded-lg border-input-border bg-input text-ui-control text-foreground"
         />
       </div>
@@ -417,36 +503,18 @@ export function GitPullRequestCreateForm({
         <Switch
           id="pr-draft-switch"
           data-testid="pr-draft-switch"
-          checked={draft}
-          disabled={disabled}
-          onCheckedChange={(checked) => onDraftChange(Boolean(checked))}
+          checked={props.draft}
+          disabled={props.disabled}
+          onCheckedChange={(checked) => props.onDraftChange(Boolean(checked))}
         />
       </div>
 
-      {createError && (
-        <StatusAlert
-          tone="destructive"
-          data-testid="pr-create-error"
-          icon={<AlertCircle />}
-          title={t("pullRequests.createErrorTitle")}
-          description={
-            createErrorId ? `${createError} (${createErrorId})` : createError
-          }
-          className="rounded-xl py-2.5"
-          action={
-            showPermissionRecheck ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                data-testid="pr-error-recheck-action"
-                onClick={onRecheck}
-              >
-                <RefreshCw />
-                <span>{t("pullRequests.recheckAction")}</span>
-              </Button>
-            ) : undefined
-          }
+      {props.createError && (
+        <GitPullRequestCreateErrorAlert
+          createError={props.createError}
+          createErrorCode={props.createErrorCode}
+          createErrorId={props.createErrorId}
+          onRecheck={props.onRecheck}
         />
       )}
     </div>

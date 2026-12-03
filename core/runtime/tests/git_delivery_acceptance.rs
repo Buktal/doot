@@ -60,11 +60,11 @@ use pamu_agent_runtime::{
         BranchPullRequestStatusRequest, CreateProviderPullRequestParams, CreatePullRequestOutcome,
         CreatePullRequestRequest, GhBinaryPolicy, GhCliRunner, GitDeliveryKind,
         GitPushBranchRequest, GitPushFailureKind, GitPushPreviewRequest,
-        PR_FAILURE_BACKOFF_BASE_MS, PreparePullRequestRequest, ProviderAuthProbe, PullRequestCheck,
-        PullRequestCheckGroup, PullRequestCheckStatus, PullRequestChecksState,
-        PullRequestForgeKind, PullRequestLinkSource, PullRequestLinkedThreadsRequest,
-        PullRequestMergeability, PullRequestProviderFuture, PullRequestReviewDecision,
-        PullRequestReviewerState, PullRequestSnapshot, PullRequestState,
+        PR_FAILURE_BACKOFF_BASE_MS, PreparePullRequestRequest, ProviderAuthProbe,
+        PullRequestBranchRef, PullRequestCheck, PullRequestCheckGroup, PullRequestCheckStatus,
+        PullRequestChecksState, PullRequestForgeKind, PullRequestLinkSource,
+        PullRequestLinkedThreadsRequest, PullRequestMergeability, PullRequestProviderFuture,
+        PullRequestReviewDecision, PullRequestReviewerState, PullRequestSnapshot, PullRequestState,
         PullRequestUnavailableReason,
     },
     worktrees::ThreadWorktreeStrategy,
@@ -598,18 +598,16 @@ impl PullRequestProvider for ScriptedPrProvider {
         })
     }
 
-    /// Returns an existing open PR for `head_branch` if registered in `by_branch`.
+    /// Returns an existing open PR for `branch.head_branch` if registered in `by_branch`.
     fn find_open_pull_request<'a>(
         &'a self,
-        _host: &'a str,
-        _repository_key: &'a str,
-        head_branch: &'a str,
+        branch: PullRequestBranchRef<'a>,
     ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>> {
         let found = self
             .by_branch
             .lock()
             .unwrap()
-            .get(head_branch)
+            .get(branch.head_branch)
             .filter(|pr| pr.state.is_open())
             .cloned();
         Box::pin(async move { Ok(found) })
@@ -618,9 +616,7 @@ impl PullRequestProvider for ScriptedPrProvider {
     /// Counts lookups, injects scripted failures when configured, or returns the branch's PR snapshot.
     fn find_branch_pull_request<'a>(
         &'a self,
-        _host: &'a str,
-        _repository_key: &'a str,
-        head_branch: &'a str,
+        branch: PullRequestBranchRef<'a>,
     ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>> {
         self.find_branch_calls.fetch_add(1, Ordering::SeqCst);
         let failure = self
@@ -628,9 +624,14 @@ impl PullRequestProvider for ScriptedPrProvider {
             .lock()
             .unwrap()
             .as_ref()
-            .filter(|(b, _)| b == head_branch)
+            .filter(|(b, _)| b == branch.head_branch)
             .map(|(_, err)| *err);
-        let found = self.by_branch.lock().unwrap().get(head_branch).cloned();
+        let found = self
+            .by_branch
+            .lock()
+            .unwrap()
+            .get(branch.head_branch)
+            .cloned();
         Box::pin(async move {
             if let Some(kind) = failure {
                 return Err(match kind {

@@ -202,7 +202,7 @@ impl RuntimeServices {
         }));
         runtime.register_shutdown_hook(Arc::new(checkpoints.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(worktrees.weak_shutdown_callback()));
-        runtime.register_shutdown_hook(Arc::new(pull_requests.weak_shutdown_callback()));
+        runtime.register_shutdown_hook(Arc::new(delivery_registry.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(git.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(terminals.weak_shutdown_callback()));
         runtime.register_workspace_removed_hook(Arc::new(git.weak_workspace_removed_callback()));

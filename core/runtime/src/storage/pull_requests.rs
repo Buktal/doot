@@ -53,70 +53,29 @@ impl Store {
             )
             .optional()?;
 
-        let (effective_source, effective_linked_at) =
-            if let Some((prev_source, prev_linked_at)) = existing {
-                // Preserve `created` provenance when a subsequent background refresh discovers the same PR.
-                let kept_source = if prev_source == PullRequestLinkSource::Created.as_str() {
-                    PullRequestLinkSource::Created
-                } else {
-                    record.source
-                };
-                tx.execute(
-                    "UPDATE thread_pull_requests
-                 SET workspace_id = ?, url = ?, title = ?, state = ?, is_draft = ?,
-                     head_branch = ?, base_branch = ?, review_decision = ?, checks_state = ?,
-                     mergeability = ?, source = ?, updated_at = ?
-                 WHERE thread_id = ? AND host = ? AND repository_key = ? AND pr_number = ?",
-                    params![
-                        record.workspace_id,
-                        &record.url,
-                        &record.title,
-                        record.state.as_db_str(),
-                        i64::from(record.is_draft || record.state == PullRequestState::Draft),
-                        &record.head_branch,
-                        &record.base_branch,
-                        record.review_decision.as_str(),
-                        record.checks_state.as_str(),
-                        record.mergeability.as_str(),
-                        kept_source.as_str(),
-                        record.updated_at,
-                        record.thread_id,
-                        &normalized_host,
-                        &normalized_repo,
-                        pr_number_i64,
-                    ],
+        let (effective_source, effective_linked_at) = match existing {
+            Some((prev_source, prev_linked_at)) => {
+                let kept_source = update_existing_thread_pull_request(
+                    &tx,
+                    record,
+                    &normalized_host,
+                    &normalized_repo,
+                    pr_number_i64,
+                    &prev_source,
                 )?;
                 (kept_source, prev_linked_at)
-            } else {
-                enforce_per_thread_pr_cap(&tx, record.thread_id)?;
-                tx.execute(
-                    "INSERT INTO thread_pull_requests (
-                     thread_id, workspace_id, host, repository_key, pr_number,
-                     url, title, state, is_draft, head_branch, base_branch,
-                     review_decision, checks_state, mergeability, source, linked_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    params![
-                        record.thread_id,
-                        record.workspace_id,
-                        &normalized_host,
-                        &normalized_repo,
-                        pr_number_i64,
-                        &record.url,
-                        &record.title,
-                        record.state.as_db_str(),
-                        i64::from(record.is_draft || record.state == PullRequestState::Draft),
-                        &record.head_branch,
-                        &record.base_branch,
-                        record.review_decision.as_str(),
-                        record.checks_state.as_str(),
-                        record.mergeability.as_str(),
-                        record.source.as_str(),
-                        record.linked_at,
-                        record.updated_at,
-                    ],
+            }
+            None => {
+                insert_new_thread_pull_request(
+                    &tx,
+                    record,
+                    &normalized_host,
+                    &normalized_repo,
+                    pr_number_i64,
                 )?;
                 (record.source, record.linked_at)
-            };
+            }
+        };
 
         tx.commit()?;
         self.record_write_tx();
@@ -210,6 +169,86 @@ impl Store {
         };
         Ok(rows)
     }
+}
+
+/// Updates an existing `thread_pull_requests` row, preserving `created` provenance on refresh.
+fn update_existing_thread_pull_request(
+    tx: &rusqlite::Transaction<'_>,
+    record: &ThreadPullRequestLink,
+    normalized_host: &str,
+    normalized_repo: &str,
+    pr_number_i64: i64,
+    prev_source: &str,
+) -> Result<PullRequestLinkSource, RuntimeError> {
+    let kept_source = if prev_source == PullRequestLinkSource::Created.as_str() {
+        PullRequestLinkSource::Created
+    } else {
+        record.source
+    };
+    tx.execute(
+        "UPDATE thread_pull_requests
+         SET workspace_id = ?, url = ?, title = ?, state = ?, is_draft = ?,
+             head_branch = ?, base_branch = ?, review_decision = ?, checks_state = ?,
+             mergeability = ?, source = ?, updated_at = ?
+         WHERE thread_id = ? AND host = ? AND repository_key = ? AND pr_number = ?",
+        params![
+            record.workspace_id,
+            &record.url,
+            &record.title,
+            record.state.as_db_str(),
+            i64::from(record.is_draft || record.state == PullRequestState::Draft),
+            &record.head_branch,
+            &record.base_branch,
+            record.review_decision.as_str(),
+            record.checks_state.as_str(),
+            record.mergeability.as_str(),
+            kept_source.as_str(),
+            record.updated_at,
+            record.thread_id,
+            normalized_host,
+            normalized_repo,
+            pr_number_i64,
+        ],
+    )?;
+    Ok(kept_source)
+}
+
+/// Inserts a new `thread_pull_requests` row after enforcing `MAX_PULL_REQUESTS_PER_THREAD = 16`.
+fn insert_new_thread_pull_request(
+    tx: &rusqlite::Transaction<'_>,
+    record: &ThreadPullRequestLink,
+    normalized_host: &str,
+    normalized_repo: &str,
+    pr_number_i64: i64,
+) -> Result<(), RuntimeError> {
+    enforce_per_thread_pr_cap(tx, record.thread_id)?;
+    tx.execute(
+        "INSERT INTO thread_pull_requests (
+             thread_id, workspace_id, host, repository_key, pr_number,
+             url, title, state, is_draft, head_branch, base_branch,
+             review_decision, checks_state, mergeability, source, linked_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        params![
+            record.thread_id,
+            record.workspace_id,
+            normalized_host,
+            normalized_repo,
+            pr_number_i64,
+            &record.url,
+            &record.title,
+            record.state.as_db_str(),
+            i64::from(record.is_draft || record.state == PullRequestState::Draft),
+            &record.head_branch,
+            &record.base_branch,
+            record.review_decision.as_str(),
+            record.checks_state.as_str(),
+            record.mergeability.as_str(),
+            record.source.as_str(),
+            record.linked_at,
+            record.updated_at,
+        ],
+    )?;
+    Ok(())
 }
 
 /// Enforces `MAX_PULL_REQUESTS_PER_THREAD = 16` before inserting a new PR link for `thread_id`.

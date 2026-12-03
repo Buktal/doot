@@ -237,7 +237,9 @@ export function WorkspaceChangesPane({
         visibleCount={visibleEntries.length}
         totalChangeCount={totalChangeCount}
         aheadCount={status?.summary.aheadCount ?? 0}
-        hasUpstream={Boolean(status?.summary.upstreamBranch)}
+        currentBranch={status?.summary.currentBranch ?? null}
+        upstreamBranch={status?.summary.upstreamBranch ?? null}
+        remotes={status?.summary.remotes ?? []}
         hasRemotes={(status?.summary.remotes.length ?? 0) > 0}
         detachedHead={Boolean(status?.summary.detachedHead)}
         branchPullRequest={branchPullRequest}

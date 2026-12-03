@@ -19,8 +19,8 @@ use super::{
         parse_gh_version_output,
     },
     provider::{
-        CreateProviderPullRequestParams, ProviderAuthProbe, PullRequestProvider,
-        PullRequestProviderFuture,
+        CreateProviderPullRequestParams, ProviderAuthProbe, PullRequestBranchRef,
+        PullRequestProvider, PullRequestProviderFuture,
     },
     types::{PullRequestSnapshot, PullRequestState},
 };
@@ -91,15 +91,13 @@ impl GitHubCliProvider {
         Self { runner }
     }
 
-    /// Lists pull requests for `(host, repository_key, head_branch)` filtered by `state` (`open` or `all`).
+    /// Lists pull requests for `branch` filtered by `state` (`open` or `all`).
     async fn list_branch_prs(
         &self,
-        host: &str,
-        repository_key: &str,
-        head_branch: &str,
+        branch: PullRequestBranchRef<'_>,
         state: &str,
     ) -> Result<Vec<PullRequestSnapshot>, RuntimeError> {
-        let repo_arg = format_gh_repo_arg(host, repository_key);
+        let repo_arg = format_gh_repo_arg(branch.host, branch.repository_key);
         let output = self
             .runner
             .run(
@@ -110,7 +108,7 @@ impl GitHubCliProvider {
                     "--repo",
                     &repo_arg,
                     "--head",
-                    head_branch,
+                    branch.head_branch,
                     "--state",
                     state,
                     "--limit",
@@ -125,7 +123,12 @@ impl GitHubCliProvider {
                 &output.stderr,
             )));
         }
-        parse_gh_pr_list_json(host, repository_key, &output.stdout, now_epoch_millis())
+        parse_gh_pr_list_json(
+            branch.host,
+            branch.repository_key,
+            &output.stdout,
+            now_epoch_millis(),
+        )
     }
 }
 
@@ -166,22 +169,18 @@ impl PullRequestProvider for GitHubCliProvider {
         })
     }
 
-    /// Finds an open pull request for `(host, repository_key, head_branch)` and hydrates full review/check details.
+    /// Finds an open pull request for `branch` and hydrates full review/check details.
     fn find_open_pull_request<'a>(
         &'a self,
-        host: &'a str,
-        repository_key: &'a str,
-        head_branch: &'a str,
+        branch: PullRequestBranchRef<'a>,
     ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>> {
         Box::pin(async move {
-            let candidates = self
-                .list_branch_prs(host, repository_key, head_branch, "open")
-                .await?;
-            let Some(chosen) = select_best_branch_pr(candidates, head_branch, true) else {
+            let candidates = self.list_branch_prs(branch, "open").await?;
+            let Some(chosen) = select_best_branch_pr(candidates, branch.head_branch, true) else {
                 return Ok(None);
             };
             let detailed = self
-                .view_pull_request(host, repository_key, chosen.number)
+                .view_pull_request(branch.host, branch.repository_key, chosen.number)
                 .await?;
             Ok(Some(detailed))
         })
@@ -190,19 +189,15 @@ impl PullRequestProvider for GitHubCliProvider {
     /// Finds the most relevant pull request (preferring open, else latest merged/closed) and hydrates full details.
     fn find_branch_pull_request<'a>(
         &'a self,
-        host: &'a str,
-        repository_key: &'a str,
-        head_branch: &'a str,
+        branch: PullRequestBranchRef<'a>,
     ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>> {
         Box::pin(async move {
-            let candidates = self
-                .list_branch_prs(host, repository_key, head_branch, "all")
-                .await?;
-            let Some(chosen) = select_best_branch_pr(candidates, head_branch, false) else {
+            let candidates = self.list_branch_prs(branch, "all").await?;
+            let Some(chosen) = select_best_branch_pr(candidates, branch.head_branch, false) else {
                 return Ok(None);
             };
             let detailed = self
-                .view_pull_request(host, repository_key, chosen.number)
+                .view_pull_request(branch.host, branch.repository_key, chosen.number)
                 .await?;
             Ok(Some(detailed))
         })
@@ -283,14 +278,18 @@ impl PullRequestProvider for GitHubCliProvider {
                     .view_pull_request(&params.host, &params.repository_key, pr_number)
                     .await;
             }
-            self.find_open_pull_request(&params.host, &params.repository_key, &params.head_branch)
-                .await?
-                .ok_or_else(|| {
-                    RuntimeError::PullRequest(PullRequestError::CommandFailed(
-                        "gh pr create succeeded but the created pull request could not be resolved"
-                            .into(),
-                    ))
-                })
+            self.find_open_pull_request(PullRequestBranchRef::new(
+                &params.host,
+                &params.repository_key,
+                &params.head_branch,
+            ))
+            .await?
+            .ok_or_else(|| {
+                RuntimeError::PullRequest(PullRequestError::CommandFailed(
+                    "gh pr create succeeded but the created pull request could not be resolved"
+                        .into(),
+                ))
+            })
         })
     }
 }

@@ -2,18 +2,13 @@
 //! creation checks, duplicate-safe PR creation, bounded LRU caching with exponential failure
 //! backoff, thread PR auto-linking, reverse linked-thread lookup, and active delivery exit barriers.
 
-use std::{
-    future::Future,
-    pin::Pin,
-    sync::{Arc, Mutex as StdMutex, Weak},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex as StdMutex, Weak};
 
 use uuid::Uuid;
 
 use crate::{
     AgentRuntime, GitError, PullRequestError, RuntimeError,
-    git::{GitService, PushSucceededHook, remote::LocalPrGitContext},
+    git::{GitService, PushInvalidationTargets, PushSucceededHook, remote::LocalPrGitContext},
     support::now_epoch_millis,
     workspace::ExecutionRoot,
 };
@@ -41,9 +36,6 @@ use super::{
         ThreadPullRequestLink,
     },
 };
-
-/// Maximum wait during runtime shutdown for cancelled remote deliveries to unwind cleanly.
-const DELIVERY_SHUTDOWN_DRAIN_BUDGET: Duration = Duration::from_secs(3);
 
 /// Injectable wall-clock provider returning epoch milliseconds (defaults to `now_epoch_millis`).
 pub type PullRequestClock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -76,11 +68,17 @@ impl BranchStatusLookupContext {
         pull_request: Option<PullRequestSnapshot>,
         from_cache: bool,
     ) -> BranchPullRequestStatus {
+        // A successful cache hit for a previously-unknown custom host implies GHE support.
+        let forge_kind = if self.repo.forge_kind == PullRequestForgeKind::Unknown {
+            PullRequestForgeKind::GitHubEnterprise
+        } else {
+            self.repo.forge_kind
+        };
         BranchPullRequestStatus {
             available: true,
             unavailable_reason: None,
             message: None,
-            forge_kind: self.repo.forge_kind,
+            forge_kind,
             host: Some(self.repo.host.clone()),
             repository_key: Some(self.repo.repository_key.clone()),
             current_branch: Some(self.branch.clone()),
@@ -99,11 +97,18 @@ impl BranchStatusLookupContext {
         from_cache: bool,
         retry_after_ms: Option<i64>,
     ) -> BranchPullRequestStatus {
+        let forge_kind = if self.repo.forge_kind == PullRequestForgeKind::Unknown
+            && reason != PullRequestUnavailableReason::UnsupportedHost
+        {
+            PullRequestForgeKind::GitHubEnterprise
+        } else {
+            self.repo.forge_kind
+        };
         BranchPullRequestStatus {
             available: false,
             unavailable_reason: Some(reason),
             message: Some(message),
-            forge_kind: self.repo.forge_kind,
+            forge_kind,
             host: Some(self.repo.host.clone()),
             repository_key: Some(self.repo.repository_key.clone()),
             current_branch: Some(self.branch.clone()),
@@ -207,42 +212,25 @@ impl PullRequestService {
         })
     }
 
-    /// Returns a weak post-push hook invalidating cached PR snapshots for the pushed remote branch.
+    /// Returns a weak post-push hook invalidating cached PR snapshots for every pushed remote URL and branch pair.
     pub(crate) fn weak_push_succeeded_hook(&self) -> PushSucceededHook {
         let weak = Arc::downgrade(&self.inner);
-        Arc::new(move |raw_remote_url: &str, target_branch: &str| {
+        Arc::new(move |targets: &PushInvalidationTargets| {
             let Some(inner) = weak.upgrade() else {
                 return;
             };
-            if let Some(repo) = parse_remote_repository(raw_remote_url) {
-                inner
-                    .cache
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .invalidate(&repo.host, &repo.repository_key, target_branch);
-            }
-        })
-    }
-
-    /// Returns a weak async shutdown callback cancelling all active remote deliveries and draining briefly.
-    pub(crate) fn weak_shutdown_callback(
-        &self,
-    ) -> impl Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static {
-        let weak = Arc::downgrade(&self.inner);
-        move || {
-            let upgraded = weak.upgrade();
-            Box::pin(async move {
-                if let Some(inner) = upgraded {
-                    let cancelled = inner.delivery_registry.cancel_all();
-                    if cancelled > 0 {
-                        inner
-                            .delivery_registry
-                            .wait_until_drained(DELIVERY_SHUTDOWN_DRAIN_BUDGET)
-                            .await;
+            let mut cache = inner
+                .cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for raw_url in &targets.remote_urls {
+                if let Some(repo) = parse_remote_repository(raw_url) {
+                    for branch in &targets.branches {
+                        cache.invalidate(&repo.host, &repo.repository_key, branch);
                     }
                 }
-            })
-        }
+            }
+        })
     }
 
     /// Invalidates any cached PR snapshot or failure backoff window for `(host, repository_key, branch)`.
@@ -279,15 +267,17 @@ impl PullRequestService {
             Ok(parts) => parts,
             Err(status) => return Ok(*status),
         };
-        let repo = match self
-            .resolve_supported_repo_for_status(repo, &branch, &compare_url)
-            .await
-        {
-            Ok(supported) => supported,
-            Err(status) => return Ok(*status),
-        };
+        if is_known_unsupported_forge(repo.forge_kind) {
+            return Ok(unavailable_branch_status(
+                PullRequestUnavailableReason::UnsupportedHost,
+                PullRequestError::UnsupportedHost.summary(),
+                Some(&repo),
+                Some(&branch),
+                compare_url,
+            ));
+        }
 
-        let lookup = BranchStatusLookupContext {
+        let mut lookup = BranchStatusLookupContext {
             key: PullRequestCacheKey::new(&repo.host, &repo.repository_key, &branch),
             repo,
             branch,
@@ -300,6 +290,31 @@ impl PullRequestService {
             && let Some(cached) = self.try_serve_cached_status(&lookup).await
         {
             return Ok(cached);
+        }
+
+        match self
+            .resolve_supported_repo_for_status(lookup.repo, &lookup.branch, &lookup.compare_url)
+            .await
+        {
+            Ok(supported) => lookup.repo = supported,
+            Err(status) => {
+                let mut status = *status;
+                let reason = status
+                    .unavailable_reason
+                    .unwrap_or(PullRequestUnavailableReason::UnsupportedHost);
+                let message = status
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| PullRequestError::UnsupportedHost.summary().to_string());
+                let backoff_ms = self
+                    .inner
+                    .cache
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .record_failure(lookup.key, reason, message, lookup.now_ms);
+                status.retry_after_ms = Some(backoff_ms);
+                return Ok(status);
+            }
         }
         Ok(self.fetch_and_cache_branch_status(lookup).await)
     }
@@ -460,11 +475,7 @@ impl PullRequestService {
         match self
             .inner
             .provider
-            .find_branch_pull_request(
-                &lookup.repo.host,
-                &lookup.repo.repository_key,
-                &lookup.branch,
-            )
+            .find_branch_pull_request(lookup.repo.branch_ref(&lookup.branch))
             .await
         {
             Ok(snapshot) => {
@@ -574,11 +585,7 @@ impl PullRequestService {
         if let Some(existing) = self
             .inner
             .provider
-            .find_open_pull_request(
-                &params.repo.host,
-                &params.repo.repository_key,
-                params.head_branch,
-            )
+            .find_open_pull_request(params.repo.branch_ref(params.head_branch))
             .await?
         {
             return Ok(CreatePullRequestResult {
@@ -619,11 +626,7 @@ impl PullRequestService {
                 if let Some(existing) = self
                     .inner
                     .provider
-                    .find_open_pull_request(
-                        &params.repo.host,
-                        &params.repo.repository_key,
-                        params.head_branch,
-                    )
+                    .find_open_pull_request(params.repo.branch_ref(params.head_branch))
                     .await?
                 {
                     return Ok(CreatePullRequestResult {

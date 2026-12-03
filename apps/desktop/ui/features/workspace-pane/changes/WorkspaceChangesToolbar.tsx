@@ -24,6 +24,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { hasMatchingBranchUpstream } from "@/features/git";
 import {
   type NavigateToLinkedThreadOptions,
   PullRequestStatusPopover,
@@ -37,7 +38,9 @@ export interface WorkspaceChangesToolbarProps {
   visibleCount: number;
   totalChangeCount: number;
   aheadCount: number;
-  hasUpstream: boolean;
+  currentBranch: string | null;
+  upstreamBranch: string | null;
+  remotes?: readonly string[];
   hasRemotes: boolean;
   detachedHead: boolean;
   branchPullRequest: PullRequestSnapshot | null;
@@ -55,21 +58,55 @@ export interface WorkspaceChangesToolbarProps {
   onDismissMutationError: () => void;
 }
 
-// Renders compact Push (with ahead count badge) and PR (Create PR or `#number` status popover) toolbar controls.
-function ChangesDeliveryActions({
-  aheadCount,
-  hasUpstream,
-  hasRemotes,
-  detachedHead,
-  branchPullRequest,
-  writeLeaseBusy,
-  mutating,
-  onOpenPushDialog,
-  onOpenCreatePullRequest,
-  requestWorkspaceSwitch,
-}: {
+// Derives disabled states and i18n tooltip keys for the Push and Create PR toolbar triggers.
+function deriveDeliveryActionGuards(params: {
   aheadCount: number;
-  hasUpstream: boolean;
+  hasMatchingUpstream: boolean;
+  hasRemotes: boolean;
+  detachedHead: boolean;
+  writeLeaseBusy: boolean;
+  mutating: boolean;
+}) {
+  const {
+    aheadCount,
+    hasMatchingUpstream,
+    hasRemotes,
+    detachedHead,
+    writeLeaseBusy,
+    mutating,
+  } = params;
+  return {
+    pushDisabled:
+      writeLeaseBusy ||
+      mutating ||
+      detachedHead ||
+      !hasRemotes ||
+      (hasMatchingUpstream && aheadCount === 0),
+    pushTooltipKey: writeLeaseBusy
+      ? ("git.writeLeaseBlockedTooltip" as const)
+      : detachedHead
+        ? ("git.detachedHeadRemoteActionTooltip" as const)
+        : !hasRemotes
+          ? ("git.noRemoteConfiguredTooltip" as const)
+          : hasMatchingUpstream && aheadCount === 0
+            ? ("git.pushUpToDateMessage" as const)
+            : ("pullRequests.pushTriggerTooltip" as const),
+    createPrDisabled: writeLeaseBusy || mutating || detachedHead || !hasRemotes,
+    createPrTooltipKey: writeLeaseBusy
+      ? ("git.writeLeaseBlockedTooltip" as const)
+      : detachedHead
+        ? ("git.detachedHeadRemoteActionTooltip" as const)
+        : !hasRemotes
+          ? ("git.noRemoteConfiguredTooltip" as const)
+          : ("git.createPullRequestAction" as const),
+  };
+}
+
+interface ChangesDeliveryActionsProps {
+  aheadCount: number;
+  currentBranch: string | null;
+  upstreamBranch: string | null;
+  remotes?: readonly string[];
   hasRemotes: boolean;
   detachedHead: boolean;
   branchPullRequest: PullRequestSnapshot | null;
@@ -78,34 +115,24 @@ function ChangesDeliveryActions({
   onOpenPushDialog: () => void;
   onOpenCreatePullRequest: () => void;
   requestWorkspaceSwitch?: NavigateToLinkedThreadOptions["requestWorkspaceSwitch"];
-}) {
+}
+
+// Renders compact Push (with ahead count badge) and PR (Create PR or `#number` status popover) toolbar controls.
+function ChangesDeliveryActions(props: ChangesDeliveryActionsProps) {
   const { t } = useTranslation();
-
-  const pushDisabled =
-    writeLeaseBusy ||
-    mutating ||
-    detachedHead ||
-    !hasRemotes ||
-    (hasUpstream && aheadCount === 0);
-  const pushTooltip = writeLeaseBusy
-    ? t("git.writeLeaseBlockedTooltip")
-    : detachedHead
-      ? t("git.detachedHeadRemoteActionTooltip")
-      : !hasRemotes
-        ? t("git.noRemoteConfiguredTooltip")
-        : hasUpstream && aheadCount === 0
-          ? t("git.pushUpToDateMessage")
-          : t("pullRequests.pushTriggerTooltip");
-
-  const createPrDisabled =
-    writeLeaseBusy || mutating || detachedHead || !hasRemotes;
-  const createPrTooltip = writeLeaseBusy
-    ? t("git.writeLeaseBlockedTooltip")
-    : detachedHead
-      ? t("git.detachedHeadRemoteActionTooltip")
-      : !hasRemotes
-        ? t("git.noRemoteConfiguredTooltip")
-        : t("git.createPullRequestAction");
+  const hasMatchingUpstream = hasMatchingBranchUpstream(
+    props.currentBranch,
+    props.upstreamBranch,
+    props.remotes,
+  );
+  const guards = deriveDeliveryActionGuards({
+    aheadCount: props.aheadCount,
+    hasMatchingUpstream,
+    hasRemotes: props.hasRemotes,
+    detachedHead: props.detachedHead,
+    writeLeaseBusy: props.writeLeaseBusy,
+    mutating: props.mutating,
+  });
 
   return (
     <>
@@ -117,32 +144,32 @@ function ChangesDeliveryActions({
               variant="outline"
               size="xs"
               data-testid="git-changes-push-trigger"
-              disabled={pushDisabled}
-              onClick={onOpenPushDialog}
+              disabled={guards.pushDisabled}
+              onClick={props.onOpenPushDialog}
               className="gap-1"
             />
           }
         >
           <CloudUpload />
           <span>{t("pullRequests.pushTriggerShort")}</span>
-          {aheadCount > 0 && (
+          {props.aheadCount > 0 && (
             <span
               data-testid="git-changes-push-ahead-badge"
               className="font-mono text-ui-xs tabular-nums text-muted-foreground"
             >
-              {t("git.composerPillAheadBadge", { count: aheadCount })}
+              {t("git.composerPillAheadBadge", { count: props.aheadCount })}
             </span>
           )}
         </TooltipTrigger>
         <TooltipContent side="bottom">
-          <span className="text-ui-sm">{pushTooltip}</span>
+          <span className="text-ui-sm">{t(guards.pushTooltipKey)}</span>
         </TooltipContent>
       </Tooltip>
 
-      {branchPullRequest ? (
+      {props.branchPullRequest ? (
         <PullRequestStatusPopover
-          pullRequest={branchPullRequest}
-          requestWorkspaceSwitch={requestWorkspaceSwitch}
+          pullRequest={props.branchPullRequest}
+          requestWorkspaceSwitch={props.requestWorkspaceSwitch}
         />
       ) : (
         <Tooltip>
@@ -153,8 +180,8 @@ function ChangesDeliveryActions({
                 variant="outline"
                 size="xs"
                 data-testid="git-changes-create-pr-trigger"
-                disabled={createPrDisabled}
-                onClick={onOpenCreatePullRequest}
+                disabled={guards.createPrDisabled}
+                onClick={props.onOpenCreatePullRequest}
               />
             }
           >
@@ -162,7 +189,7 @@ function ChangesDeliveryActions({
             <span>{t("pullRequests.createTriggerShort")}</span>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            <span className="text-ui-sm">{createPrTooltip}</span>
+            <span className="text-ui-sm">{t(guards.createPrTooltipKey)}</span>
           </TooltipContent>
         </Tooltip>
       )}
@@ -170,164 +197,71 @@ function ChangesDeliveryActions({
   );
 }
 
-// Renders the unstaged/staged toggle bar, batch stage/commit/push/PR/refresh actions, and status alerts.
-export function WorkspaceChangesToolbar({
+// Renders the unstaged/staged segmented toggle switcher with tabular file counts.
+function ChangesSourceToggle({
   activeSource,
   unstagedCount,
   stagedCount,
-  visibleCount,
-  totalChangeCount,
-  aheadCount,
-  hasUpstream,
-  hasRemotes,
-  detachedHead,
-  branchPullRequest,
-  writeLeaseBusy,
-  mutating,
-  refreshing,
-  displayedMutationError,
   onSourceChange,
-  onBatchStageAction,
-  onOpenCommitDialog,
-  onOpenPushDialog,
-  onOpenCreatePullRequest,
-  requestWorkspaceSwitch,
-  onManualRefresh,
-  onDismissMutationError,
-}: WorkspaceChangesToolbarProps) {
+}: {
+  activeSource: GitDiffScope;
+  unstagedCount: number;
+  stagedCount: number;
+  onSourceChange: (nextValues: string[]) => void;
+}) {
   const { t } = useTranslation();
-  const isStagedSource = activeSource === "staged";
-  const batchDisabled = writeLeaseBusy || mutating || visibleCount === 0;
-  const batchLabel = isStagedSource ? t("git.unstageAll") : t("git.stageAll");
-  const batchTooltip = writeLeaseBusy
-    ? t("git.writeLeaseBlockedTooltip")
-    : batchLabel;
-  const commitDisabled = writeLeaseBusy || mutating || totalChangeCount === 0;
-  const commitTooltip = writeLeaseBusy
-    ? t("git.writeLeaseBlockedTooltip")
-    : totalChangeCount === 0
-      ? t("git.composerPillCommitCleanTooltip")
-      : t("git.commitChangesAction");
+
+  return (
+    <ToggleGroup
+      value={[activeSource]}
+      onValueChange={onSourceChange}
+      spacing={0}
+      className="rounded-lg border border-border-subtle bg-surface p-0.5"
+    >
+      <ToggleGroupItem
+        value="unstaged"
+        data-testid="git-source-unstaged"
+        className={cn(
+          "h-6 gap-1.5 rounded-md px-2 text-ui-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
+          activeSource === "unstaged" && "bg-selected text-foreground",
+        )}
+      >
+        <span>{t("git.sourceUnstaged")}</span>
+        <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
+          {unstagedCount}
+        </span>
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="staged"
+        data-testid="git-source-staged"
+        className={cn(
+          "h-6 gap-1.5 rounded-md px-2 text-ui-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
+          activeSource === "staged" && "bg-selected text-foreground",
+        )}
+      >
+        <span>{t("git.sourceStaged")}</span>
+        <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
+          {stagedCount}
+        </span>
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
+// Renders write-lease busy and dismissible mutation-error status alerts below the Changes toolbar.
+function ChangesToolbarStatusBanners({
+  writeLeaseBusy,
+  displayedMutationError,
+  onDismissMutationError,
+}: {
+  writeLeaseBusy: boolean;
+  displayedMutationError: string | null;
+  onDismissMutationError: () => void;
+}) {
+  const { t } = useTranslation();
 
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle px-2.5 py-2">
-        <ToggleGroup
-          value={[activeSource]}
-          onValueChange={onSourceChange}
-          spacing={0}
-          className="rounded-lg border border-border-subtle bg-surface p-0.5"
-        >
-          <ToggleGroupItem
-            value="unstaged"
-            data-testid="git-source-unstaged"
-            className={cn(
-              "h-6 gap-1.5 rounded-md px-2 text-ui-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
-              activeSource === "unstaged" && "bg-selected text-foreground",
-            )}
-          >
-            <span>{t("git.sourceUnstaged")}</span>
-            <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
-              {unstagedCount}
-            </span>
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="staged"
-            data-testid="git-source-staged"
-            className={cn(
-              "h-6 gap-1.5 rounded-md px-2 text-ui-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
-              activeSource === "staged" && "bg-selected text-foreground",
-            )}
-          >
-            <span>{t("git.sourceStaged")}</span>
-            <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
-              {stagedCount}
-            </span>
-          </ToggleGroupItem>
-        </ToggleGroup>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
-          {visibleCount > 0 && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    data-testid="git-batch-stage-action"
-                    disabled={batchDisabled}
-                    onClick={onBatchStageAction}
-                  />
-                }
-              >
-                {isStagedSource ? <Minus /> : <Plus />}
-                <span>{batchLabel}</span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                <span className="text-ui-sm">{batchTooltip}</span>
-              </TooltipContent>
-            </Tooltip>
-          )}
-
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  data-testid="git-changes-commit-trigger"
-                  disabled={commitDisabled}
-                  onClick={onOpenCommitDialog}
-                />
-              }
-            >
-              <GitCommitHorizontal />
-              <span>{t("git.commitActionShort")}</span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <span className="text-ui-sm">{commitTooltip}</span>
-            </TooltipContent>
-          </Tooltip>
-
-          <ChangesDeliveryActions
-            aheadCount={aheadCount}
-            hasUpstream={hasUpstream}
-            hasRemotes={hasRemotes}
-            detachedHead={detachedHead}
-            branchPullRequest={branchPullRequest}
-            writeLeaseBusy={writeLeaseBusy}
-            mutating={mutating}
-            onOpenPushDialog={onOpenPushDialog}
-            onOpenCreatePullRequest={onOpenCreatePullRequest}
-            requestWorkspaceSwitch={requestWorkspaceSwitch}
-          />
-
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  data-testid="git-changes-refresh"
-                  aria-label={t("git.refresh")}
-                  disabled={refreshing}
-                  onClick={onManualRefresh}
-                  className="shrink-0 text-muted-foreground"
-                />
-              }
-            >
-              <RefreshCw className={cn(refreshing && "animate-spin")} />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <span className="text-ui-sm">{t("git.refresh")}</span>
-            </TooltipContent>
-          </Tooltip>
-        </div>
-      </div>
-
       {writeLeaseBusy && (
         <div
           data-testid="git-write-lease-banner"
@@ -367,6 +301,160 @@ export function WorkspaceChangesToolbar({
           />
         </div>
       )}
+    </>
+  );
+}
+
+// Renders the batch Stage/Unstage All and Commit toolbar triggers with write-lease tooltips.
+function ChangesStageAndCommitButtons({
+  activeSource,
+  visibleCount,
+  totalChangeCount,
+  writeLeaseBusy,
+  mutating,
+  onBatchStageAction,
+  onOpenCommitDialog,
+}: {
+  activeSource: GitDiffScope;
+  visibleCount: number;
+  totalChangeCount: number;
+  writeLeaseBusy: boolean;
+  mutating: boolean;
+  onBatchStageAction: () => void;
+  onOpenCommitDialog: () => void;
+}) {
+  const { t } = useTranslation();
+  const isStagedSource = activeSource === "staged";
+  const batchDisabled = writeLeaseBusy || mutating || visibleCount === 0;
+  const batchLabel = isStagedSource ? t("git.unstageAll") : t("git.stageAll");
+  const batchTooltip = writeLeaseBusy
+    ? t("git.writeLeaseBlockedTooltip")
+    : batchLabel;
+  const commitDisabled = writeLeaseBusy || mutating || totalChangeCount === 0;
+  const commitTooltip = writeLeaseBusy
+    ? t("git.writeLeaseBlockedTooltip")
+    : totalChangeCount === 0
+      ? t("git.composerPillCommitCleanTooltip")
+      : t("git.commitChangesAction");
+
+  return (
+    <>
+      {visibleCount > 0 && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                data-testid="git-batch-stage-action"
+                disabled={batchDisabled}
+                onClick={onBatchStageAction}
+              />
+            }
+          >
+            {isStagedSource ? <Minus /> : <Plus />}
+            <span>{batchLabel}</span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <span className="text-ui-sm">{batchTooltip}</span>
+          </TooltipContent>
+        </Tooltip>
+      )}
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="git-changes-commit-trigger"
+              disabled={commitDisabled}
+              onClick={onOpenCommitDialog}
+            />
+          }
+        >
+          <GitCommitHorizontal />
+          <span>{t("git.commitActionShort")}</span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">
+          <span className="text-ui-sm">{commitTooltip}</span>
+        </TooltipContent>
+      </Tooltip>
+    </>
+  );
+}
+
+// Renders the unstaged/staged toggle bar, batch stage/commit/push/PR/refresh actions, and status alerts.
+export function WorkspaceChangesToolbar(props: WorkspaceChangesToolbarProps) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle px-2.5 py-2">
+        <ChangesSourceToggle
+          activeSource={props.activeSource}
+          unstagedCount={props.unstagedCount}
+          stagedCount={props.stagedCount}
+          onSourceChange={props.onSourceChange}
+        />
+
+        <div className="flex shrink-0 flex-wrap items-center gap-1">
+          <ChangesStageAndCommitButtons
+            activeSource={props.activeSource}
+            visibleCount={props.visibleCount}
+            totalChangeCount={props.totalChangeCount}
+            writeLeaseBusy={props.writeLeaseBusy}
+            mutating={props.mutating}
+            onBatchStageAction={props.onBatchStageAction}
+            onOpenCommitDialog={props.onOpenCommitDialog}
+          />
+
+          <ChangesDeliveryActions
+            aheadCount={props.aheadCount}
+            currentBranch={props.currentBranch}
+            upstreamBranch={props.upstreamBranch}
+            remotes={props.remotes}
+            hasRemotes={props.hasRemotes}
+            detachedHead={props.detachedHead}
+            branchPullRequest={props.branchPullRequest}
+            writeLeaseBusy={props.writeLeaseBusy}
+            mutating={props.mutating}
+            onOpenPushDialog={props.onOpenPushDialog}
+            onOpenCreatePullRequest={props.onOpenCreatePullRequest}
+            requestWorkspaceSwitch={props.requestWorkspaceSwitch}
+          />
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-testid="git-changes-refresh"
+                  aria-label={t("git.refresh")}
+                  disabled={props.refreshing}
+                  onClick={props.onManualRefresh}
+                  className="shrink-0 text-muted-foreground"
+                />
+              }
+            >
+              <RefreshCw className={cn(props.refreshing && "animate-spin")} />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="text-ui-sm">{t("git.refresh")}</span>
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
+
+      <ChangesToolbarStatusBanners
+        writeLeaseBusy={props.writeLeaseBusy}
+        displayedMutationError={props.displayedMutationError}
+        onDismissMutationError={props.onDismissMutationError}
+      />
     </>
   );
 }

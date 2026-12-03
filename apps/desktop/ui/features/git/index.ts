@@ -80,6 +80,7 @@ export {
   type GitWorkflowTransport,
   gitWorkflowStore,
   hasGitIdentity,
+  hasMatchingBranchUpstream,
   isGitWorkflowAvailable,
   isOpenPullRequest,
   isSwitchAssistOverwriteKind,

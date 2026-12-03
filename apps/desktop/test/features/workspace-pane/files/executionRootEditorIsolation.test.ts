@@ -570,6 +570,7 @@ describe("ExecutionRoot editor & unsaved-guard isolation", () => {
               activeTurns: [],
               pendingInteractions: [],
               unsavedFiles: unsaved,
+              activeGitDeliveries: [],
             },
           };
         },

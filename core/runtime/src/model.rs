@@ -635,8 +635,6 @@ pub struct RuntimeExitSummary {
     #[serde(default)]
     #[ts(as = "Option<Vec<ActiveCheckpointRestoreSummary>>", optional)]
     pub active_checkpoint_restores: Vec<ActiveCheckpointRestoreSummary>,
-    #[serde(default)]
-    #[ts(as = "Option<Vec<ActiveGitDeliverySummary>>", optional)]
     pub active_git_deliveries: Vec<ActiveGitDeliverySummary>,
 }
 

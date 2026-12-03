@@ -69,12 +69,101 @@ pub(crate) struct ControlledPushOutcome {
     pub message: Option<String>,
 }
 
+/// Remote URLs and branch names invalidated in PR caches after a controlled push succeeds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PushInvalidationTargets {
+    pub remote_urls: Vec<String>,
+    pub branches: Vec<String>,
+}
+
 /// Complete push execution report returned to `GitService::push_git_branch` for post-push hooks.
 pub(crate) struct PushExecutionReport {
     pub result: GitPushBranchResult,
     pub repo_root_str: String,
-    pub raw_remote_url: Option<String>,
-    pub target_branch: Option<String>,
+    pub invalidation: Option<PushInvalidationTargets>,
+}
+
+/// Resolves repository geometry and pre-flight push plan on Tokio's blocking pool.
+async fn resolve_repo_and_plan_blocking(
+    cli: Arc<GitCli>,
+    exec_path: std::path::PathBuf,
+    remote_override: Option<String>,
+) -> Result<(ResolvedRepository, Result<ResolvedPushPlan, GitPushPreview>), RuntimeError> {
+    tokio::task::spawn_blocking(move || {
+        let repo = cli
+            .resolve_repository(&exec_path)
+            .map_err(unavailable_reason_to_error)?;
+        let plan = resolve_push_plan(&cli, &repo.repo_root, remote_override.as_deref())?;
+        Ok::<_, RuntimeError>((repo, plan))
+    })
+    .await
+    .map_err(|_| {
+        RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+            "git resolve push plan task failed",
+        )))
+    })?
+}
+
+/// Collects deduplicated fetch/push remote URLs and local/target branch names for PR cache invalidation.
+pub(crate) fn build_push_invalidation_targets(plan: &ResolvedPushPlan) -> PushInvalidationTargets {
+    let mut remote_urls = Vec::new();
+    for candidate in [
+        plan.raw_fetch_url.as_deref(),
+        Some(plan.raw_remote_url.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let trimmed = candidate.trim();
+        if !trimmed.is_empty() && !remote_urls.iter().any(|existing| existing == trimmed) {
+            remote_urls.push(trimmed.to_string());
+        }
+    }
+
+    let mut branches = Vec::new();
+    for candidate in [plan.local_branch.as_str(), plan.target_branch.as_str()] {
+        let trimmed = candidate.trim();
+        if !trimmed.is_empty() && !branches.iter().any(|existing| existing == trimmed) {
+            branches.push(trimmed.to_string());
+        }
+    }
+
+    PushInvalidationTargets {
+        remote_urls,
+        branches,
+    }
+}
+
+/// Builds the settled `PushExecutionReport` from a completed subprocess outcome and refreshed status summary.
+fn build_settled_push_report(
+    operation_id: String,
+    repo_root_str: String,
+    plan: ResolvedPushPlan,
+    outcome: ControlledPushOutcome,
+    set_upstream: bool,
+    summary: GitStatusSummary,
+) -> PushExecutionReport {
+    let invalidation = outcome.ok.then(|| build_push_invalidation_targets(&plan));
+    let result = GitPushBranchResult {
+        ok: outcome.ok,
+        operation_id,
+        failure_kind: outcome.failure_kind,
+        remote_name: Some(plan.remote_name),
+        remote_url: (!plan.redacted_remote_url.is_empty()).then_some(plan.redacted_remote_url),
+        local_branch: Some(plan.local_branch),
+        target_branch: Some(plan.target_branch),
+        upstream_branch: summary.upstream_branch.clone(),
+        set_upstream,
+        output_excerpt: outcome.output_excerpt,
+        output_truncated: outcome.output_truncated,
+        message: outcome.message,
+        summary,
+    };
+    PushExecutionReport {
+        result,
+        repo_root_str,
+        invalidation,
+    }
 }
 
 /// Executes pre-flight branch/default-branch validation, registers the active delivery guard,
@@ -88,22 +177,12 @@ pub(crate) async fn run_push_for_resolved_root(
     operation_id: String,
     expected_branch: &str,
 ) -> Result<PushExecutionReport, RuntimeError> {
-    let exec_path = resolved_root.execution_path.clone();
-    let remote_override = request.remote_name.clone();
-    let cli_for_prep = Arc::clone(&cli);
-    let (repo, plan_or_unavailable) = tokio::task::spawn_blocking(move || {
-        let repo = cli_for_prep
-            .resolve_repository(&exec_path)
-            .map_err(unavailable_reason_to_error)?;
-        let plan = resolve_push_plan(&cli_for_prep, &repo.repo_root, remote_override.as_deref())?;
-        Ok::<_, RuntimeError>((repo, plan))
-    })
-    .await
-    .map_err(|_| {
-        RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-            "git resolve push plan task failed",
-        )))
-    })??;
+    let (repo, plan_or_unavailable) = resolve_repo_and_plan_blocking(
+        Arc::clone(&cli),
+        resolved_root.execution_path.clone(),
+        request.remote_name.clone(),
+    )
+    .await?;
 
     let plan = match plan_or_unavailable {
         Ok(plan) => plan,
@@ -113,8 +192,7 @@ pub(crate) async fn run_push_for_resolved_root(
             return Ok(PushExecutionReport {
                 result: build_unavailable_push_result(operation_id, unavailable, summary),
                 repo_root_str,
-                raw_remote_url: None,
-                target_branch: None,
+                invalidation: None,
             });
         }
     };
@@ -125,8 +203,7 @@ pub(crate) async fn run_push_for_resolved_root(
         return Ok(PushExecutionReport {
             result: build_branch_changed_push_result(operation_id, plan, expected_branch, summary),
             repo_root_str,
-            raw_remote_url: None,
-            target_branch: None,
+            invalidation: None,
         });
     }
 
@@ -168,29 +245,14 @@ pub(crate) async fn run_push_for_resolved_root(
 
     let repo_root_str = repo.repo_root_str.clone();
     let summary = refresh_summary_blocking(cli, resolved_root.workspace_id, repo).await?;
-    let raw_remote_url = outcome.ok.then(|| plan.raw_remote_url.clone());
-    let succeeded_target = outcome.ok.then(|| plan.target_branch.clone());
-    let result = GitPushBranchResult {
-        ok: outcome.ok,
+    Ok(build_settled_push_report(
         operation_id,
-        failure_kind: outcome.failure_kind,
-        remote_name: Some(plan.remote_name),
-        remote_url: (!plan.redacted_remote_url.is_empty()).then_some(plan.redacted_remote_url),
-        local_branch: Some(plan.local_branch),
-        target_branch: Some(plan.target_branch),
-        upstream_branch: summary.upstream_branch.clone(),
-        set_upstream: request.set_upstream,
-        output_excerpt: outcome.output_excerpt,
-        output_truncated: outcome.output_truncated,
-        message: outcome.message,
-        summary,
-    };
-    Ok(PushExecutionReport {
-        result,
         repo_root_str,
-        raw_remote_url,
-        target_branch: succeeded_target,
-    })
+        plan,
+        outcome,
+        request.set_upstream,
+        summary,
+    ))
 }
 
 /// Refreshes `GitStatusSummary` on Tokio's blocking pool after a push attempt settles.

@@ -5,11 +5,12 @@
  * recovery + copy-error affordance, and post-push one-click Create/View PR continuation.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import type {
-  GitPushBranchResult,
-  GitPushFailureKind,
-  GitPushPreview,
-  PullRequestSnapshot,
+import {
+  GIT_PUSH_PREVIEW_MAX_COMMITS,
+  type GitPushBranchResult,
+  type GitPushFailureKind,
+  type GitPushPreview,
+  type PullRequestSnapshot,
 } from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -163,9 +164,14 @@ describe("GitPushDialogBody", () => {
     expect(html).toContain('data-testid="git-push-set-upstream-badge"');
     expect(html).toContain("--set-upstream");
     expect(html).toContain('data-testid="git-push-commits-list"');
+    expect(html).toContain('data-testid="git-push-commit-time"');
+    expect(html).toContain(new Date(1700000000 * 1000).toISOString());
     expect(html).toContain('data-testid="git-push-commits-truncated"');
     expect(html).toContain(
-      i18n.t("git.pushCommitsTruncatedNote", { shown: 50, total: 53 }),
+      i18n.t("git.pushCommitsTruncatedNote", {
+        shown: GIT_PUSH_PREVIEW_MAX_COMMITS,
+        total: 53,
+      }),
     );
     expect(html).toContain(i18n.t("git.pushBehindWarning", { count: 1 }));
     expect(html).toContain(i18n.t("git.pushDirtyNotice"));

@@ -175,11 +175,7 @@ impl PullRequestService {
         let existing_pr = match self
             .inner
             .provider
-            .find_open_pull_request(
-                &base.repo.host,
-                &base.repo.repository_key,
-                &base.head_branch,
-            )
+            .find_open_pull_request(base.repo.branch_ref(&base.head_branch))
             .await
         {
             Ok(existing) => existing,

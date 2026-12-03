@@ -18,6 +18,32 @@ pub struct ParsedRemoteRepository {
     pub forge_kind: PullRequestForgeKind,
 }
 
+impl ParsedRemoteRepository {
+    /// Builds a borrowed `(host, repository_key, head_branch)` coordinate for provider lookups.
+    pub fn branch_ref<'a>(&'a self, head_branch: &'a str) -> PullRequestBranchRef<'a> {
+        PullRequestBranchRef::new(&self.host, &self.repository_key, head_branch)
+    }
+}
+
+/// Borrowed `(host, repository_key, head_branch)` coordinate shared across provider PR lookups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PullRequestBranchRef<'a> {
+    pub host: &'a str,
+    pub repository_key: &'a str,
+    pub head_branch: &'a str,
+}
+
+impl<'a> PullRequestBranchRef<'a> {
+    /// Creates a borrowed pull-request branch reference.
+    pub const fn new(host: &'a str, repository_key: &'a str, head_branch: &'a str) -> Self {
+        Self {
+            host,
+            repository_key,
+            head_branch,
+        }
+    }
+}
+
 /// Result of probing a pull-request provider's CLI installation and host authentication state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProviderAuthProbe {
@@ -49,23 +75,19 @@ pub trait PullRequestProvider: Send + Sync {
         host: &'a str,
     ) -> PullRequestProviderFuture<'a, Result<ProviderAuthProbe, RuntimeError>>;
 
-    /// Finds an open pull request for `(host, repository_key, head_branch)`, returning `None` if absent.
+    /// Finds an open pull request for `branch`, returning `None` if absent.
     fn find_open_pull_request<'a>(
         &'a self,
-        host: &'a str,
-        repository_key: &'a str,
-        head_branch: &'a str,
+        branch: PullRequestBranchRef<'a>,
     ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>>;
 
-    /// Finds the most relevant pull request for `(host, repository_key, head_branch)`,
-    /// preferring an open PR and falling back to the most recently updated merged or closed PR.
+    /// Finds the most relevant pull request for `branch`, preferring an open PR and falling back
+    /// to the most recently updated merged or closed PR.
     fn find_branch_pull_request<'a>(
         &'a self,
-        host: &'a str,
-        repository_key: &'a str,
-        head_branch: &'a str,
+        branch: PullRequestBranchRef<'a>,
     ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>> {
-        self.find_open_pull_request(host, repository_key, head_branch)
+        self.find_open_pull_request(branch)
     }
 
     /// Fetches full details, reviews, and deduplicated checks for pull request `#pr_number`.

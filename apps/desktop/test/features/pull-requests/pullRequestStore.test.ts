@@ -5,23 +5,24 @@
  * create-dialog prepare/submit/failure-preservation lifecycle, and reverse linked-thread loading.
  */
 import { describe, expect, test } from "bun:test";
-import type {
-  BranchPullRequestStatus,
-  CreatePullRequestResult,
-  PreparePullRequestResult,
-  PullRequestLinkedThread,
-  PullRequestSnapshot,
+import {
+  type BranchPullRequestStatus,
+  type CreatePullRequestResult,
+  PR_CACHE_TTL_MS,
+  type PreparePullRequestResult,
+  type PullRequestLinkedThread,
+  type PullRequestSnapshot,
 } from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import {
   createPullRequestStore,
   getExecutionRootPullRequestSlice,
   isPullRequestDialogOpen,
-  PULL_REQUEST_REFRESH_COOLDOWN_MS,
   type PullRequestStoreTransport,
   pullRequestStore,
 } from "@/features/pull-requests";
 import { buildExecutionRootKey } from "@/lib/executionRoot";
+import { resetPullRequestStoreForTests } from "../../support/resetPullRequestStore";
 
 // Builds a deferred promise for deterministic in-flight concurrency and stale-response tests.
 function createDeferred<T>() {
@@ -236,7 +237,7 @@ describe("createPullRequestStore", () => {
     expect(calls).toEqual([false]);
 
     // 2. Within 60s window, non-forced refresh is throttled (no RPC call).
-    nowMs += PULL_REQUEST_REFRESH_COOLDOWN_MS - 1;
+    nowMs += PR_CACHE_TTL_MS - 1;
     await store.getState().refreshBranchStatus({ forceRefresh: false });
     expect(calls).toEqual([false]);
 
@@ -249,7 +250,7 @@ describe("createPullRequestStore", () => {
     ).toBe(102);
 
     // 4. Advancing past 60s allows automatic refresh again.
-    nowMs += PULL_REQUEST_REFRESH_COOLDOWN_MS;
+    nowMs += PR_CACHE_TTL_MS;
     await store.getState().refreshBranchStatus({ forceRefresh: false });
     expect(calls).toEqual([false, true, false]);
   });
@@ -428,11 +429,11 @@ describe("createPullRequestStore", () => {
   });
 
   test("exposes singleton isPullRequestDialogOpen predicate for shell modal registration", () => {
-    pullRequestStore.getState().reset();
+    resetPullRequestStoreForTests();
     expect(isPullRequestDialogOpen()).toBe(false);
     pullRequestStore.setState({ dialogOpen: true });
     expect(isPullRequestDialogOpen()).toBe(true);
-    pullRequestStore.getState().reset();
+    resetPullRequestStoreForTests();
     expect(isPullRequestDialogOpen()).toBe(false);
   });
 });

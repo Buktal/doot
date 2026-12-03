@@ -245,6 +245,22 @@ export function createPushWorkflowActions(deps: PushActionBuilderDeps) {
     return { outcome: "ready", preview };
   }
 
+  // Clears active push state and records a preserved partial-success commit+push failure.
+  function recordCommitPushPartialFailure(params: {
+    commitOid: string;
+    shortOid: string;
+    branchName: string | null;
+    failure: GitPushFailureState;
+  }) {
+    set({
+      mutationPending: false,
+      pushing: false,
+      cancellingPush: false,
+      activePushOperationId: null,
+      commitPushPartial: params,
+    });
+  }
+
   // Runs the controlled push after a local commit, preserving partial-success state if remote delivery fails.
   async function executePostCommitPush(params: {
     root: { workspaceId: string; worktreePath: string | null };
@@ -295,17 +311,11 @@ export function createPushWorkflowActions(deps: PushActionBuilderDeps) {
       if (getWorkspaceGen() !== expectedWsGen) return false;
 
       if (!pushResult.ok) {
-        set({
-          mutationPending: false,
-          pushing: false,
-          cancellingPush: false,
-          activePushOperationId: null,
-          commitPushPartial: {
-            commitOid,
-            shortOid,
-            branchName: committedBranch ?? localBranch,
-            failure: failureFromPushResult(pushResult),
-          },
+        recordCommitPushPartialFailure({
+          commitOid,
+          shortOid,
+          branchName: committedBranch ?? localBranch,
+          failure: failureFromPushResult(pushResult),
         });
         return false;
       }
@@ -334,17 +344,11 @@ export function createPushWorkflowActions(deps: PushActionBuilderDeps) {
       if (isWriteLeaseBusyError(error)) {
         gitStore.getState().markWriteLeaseBlocked(true);
       }
-      set({
-        mutationPending: false,
-        pushing: false,
-        cancellingPush: false,
-        activePushOperationId: null,
-        commitPushPartial: {
-          commitOid,
-          shortOid,
-          branchName: committedBranch ?? localBranch,
-          failure: failureFromUnknownError(error),
-        },
+      recordCommitPushPartialFailure({
+        commitOid,
+        shortOid,
+        branchName: committedBranch ?? localBranch,
+        failure: failureFromUnknownError(error),
       });
       return false;
     }

@@ -267,6 +267,7 @@ describe("deriveUpdateDialogViewModel", () => {
             missingOnDisk: false,
           },
         ],
+        activeGitDeliveries: [],
       },
     };
     const unsavedVm = deriveUpdateDialogViewModel({
@@ -301,6 +302,7 @@ describe("deriveUpdateDialogViewModel", () => {
           activeTurns: [],
           pendingInteractions: [],
           unsavedFiles: [],
+          activeGitDeliveries: [],
         },
       },
     });

@@ -117,65 +117,157 @@ function GitPullRequestPrepareBanners({
   );
 }
 
-// Pure dialog body shared between the shell-mounted PR modal and static-markup tests.
-export function GitPullRequestDialogBody(props: GitPullRequestDialogBodyProps) {
+// Renders the modal footer actions matching whether the PR creation form is active.
+function GitPullRequestDialogFooter({
+  showCreateForm,
+  creating,
+  draft,
+  hasCreateError,
+  canSubmit,
+  onClose,
+  onSubmit,
+}: {
+  showCreateForm: boolean;
+  creating: boolean;
+  draft: boolean;
+  hasCreateError: boolean;
+  canSubmit: boolean;
+  onClose: () => void;
+  onSubmit: () => void;
+}) {
   const { t } = useTranslation();
-  const {
-    preparing,
-    prepareResult,
-    prepareError,
-    prepareErrorId,
-    baseBranch,
-    title,
-    body,
-    draft,
-    creating,
-    createResult,
-    createError,
-    createErrorCode,
-    createErrorId,
-    onBaseBranchChange,
-    onTitleChange,
-    onBodyChange,
-    onDraftChange,
-    onRecheck,
-    onPushBranchFirst,
-    onSubmit,
-    onViewStatus,
-    onOpenInBrowser,
-    onClose,
-  } = props;
-  const guard = useMemo(
-    () =>
-      evaluatePullRequestCreateGuard({
-        prepare: prepareResult,
-        baseBranch,
-        title,
-        preparing,
-        creating,
-      }),
-    [baseBranch, creating, prepareResult, preparing, title],
-  );
-
-  const existingPr = prepareResult?.existingPullRequest ?? null;
-  const showUnavailable =
-    !createResult &&
-    !existingPr &&
-    prepareResult !== null &&
-    prepareResult.unavailableReason !== null;
-  const showCreateForm =
-    !createResult &&
-    !existingPr &&
-    prepareResult !== null &&
-    prepareResult.unavailableReason === null;
-
   const submitLabel = creating
     ? t("pullRequests.creatingAction")
     : draft
       ? t("pullRequests.createDraftAction")
-      : createError
+      : hasCreateError
         ? t("pullRequests.createRetryAction")
         : t("pullRequests.createAction");
+
+  return (
+    <DialogFooter className="mx-0 mb-0 flex-row items-center justify-end gap-2 border-0 bg-transparent p-0 pt-1">
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={creating}
+        onClick={onClose}
+      >
+        {showCreateForm
+          ? t("pullRequests.cancelAction")
+          : t("pullRequests.closeAction")}
+      </Button>
+      {showCreateForm && (
+        <Button
+          type="button"
+          data-testid="pr-create-submit"
+          disabled={!canSubmit}
+          onClick={onSubmit}
+        >
+          {creating ? <Spinner /> : <GitPullRequest />}
+          <span>{submitLabel}</span>
+        </Button>
+      )}
+    </DialogFooter>
+  );
+}
+
+// Renders the active PR dialog content section matching prepare/create lifecycle state.
+function GitPullRequestDialogSectionsBody(props: {
+  dialogProps: GitPullRequestDialogBodyProps;
+  showUnavailable: boolean;
+  showCreateForm: boolean;
+}) {
+  const { dialogProps, showUnavailable, showCreateForm } = props;
+  const existingPr = dialogProps.prepareResult?.existingPullRequest ?? null;
+
+  return (
+    <>
+      <GitPullRequestPrepareBanners
+        preparing={dialogProps.preparing}
+        prepareResult={dialogProps.prepareResult}
+        prepareError={dialogProps.prepareError}
+        prepareErrorId={dialogProps.prepareErrorId}
+        onRecheck={dialogProps.onRecheck}
+      />
+      {dialogProps.createResult && (
+        <GitPullRequestSuccessCard
+          result={dialogProps.createResult}
+          onViewStatus={dialogProps.onViewStatus}
+          onOpenInBrowser={dialogProps.onOpenInBrowser}
+        />
+      )}
+      {!dialogProps.createResult && existingPr && (
+        <GitPullRequestExistingCard
+          pullRequest={existingPr}
+          onViewStatus={dialogProps.onViewStatus}
+          onOpenInBrowser={dialogProps.onOpenInBrowser}
+        />
+      )}
+      {showUnavailable && dialogProps.prepareResult && (
+        <GitPullRequestUnavailableSection
+          prepare={dialogProps.prepareResult}
+          onRecheck={dialogProps.onRecheck}
+          onOpenInBrowser={dialogProps.onOpenInBrowser}
+        />
+      )}
+      {showCreateForm && dialogProps.prepareResult && (
+        <>
+          <GitPullRequestBranchGuards
+            prepare={dialogProps.prepareResult}
+            baseBranch={dialogProps.baseBranch}
+            disabled={dialogProps.creating || dialogProps.preparing}
+            onPushBranchFirst={dialogProps.onPushBranchFirst}
+          />
+          <GitPullRequestCreateForm
+            prepare={dialogProps.prepareResult}
+            baseBranch={dialogProps.baseBranch}
+            title={dialogProps.title}
+            body={dialogProps.body}
+            draft={dialogProps.draft}
+            disabled={dialogProps.creating || dialogProps.preparing}
+            createError={dialogProps.createError}
+            createErrorCode={dialogProps.createErrorCode}
+            createErrorId={dialogProps.createErrorId}
+            onBaseBranchChange={dialogProps.onBaseBranchChange}
+            onTitleChange={dialogProps.onTitleChange}
+            onBodyChange={dialogProps.onBodyChange}
+            onDraftChange={dialogProps.onDraftChange}
+            onRecheck={dialogProps.onRecheck}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+// Pure dialog body shared between the shell-mounted PR modal and static-markup tests.
+export function GitPullRequestDialogBody(props: GitPullRequestDialogBodyProps) {
+  const { t } = useTranslation();
+  const guard = useMemo(
+    () =>
+      evaluatePullRequestCreateGuard({
+        prepare: props.prepareResult,
+        baseBranch: props.baseBranch,
+        title: props.title,
+        preparing: props.preparing,
+        creating: props.creating,
+      }),
+    [
+      props.baseBranch,
+      props.creating,
+      props.prepareResult,
+      props.preparing,
+      props.title,
+    ],
+  );
+
+  const existingPr = props.prepareResult?.existingPullRequest ?? null;
+  const hasPrepare =
+    !props.createResult && !existingPr && props.prepareResult !== null;
+  const showUnavailable =
+    hasPrepare && props.prepareResult?.unavailableReason !== null;
+  const showCreateForm =
+    hasPrepare && props.prepareResult?.unavailableReason === null;
 
   return (
     <>
@@ -190,88 +282,21 @@ export function GitPullRequestDialogBody(props: GitPullRequestDialogBodyProps) {
       </DialogHeader>
 
       <div className="flex flex-col gap-3.5 px-6 pb-6">
-        <GitPullRequestPrepareBanners
-          preparing={preparing}
-          prepareResult={prepareResult}
-          prepareError={prepareError}
-          prepareErrorId={prepareErrorId}
-          onRecheck={onRecheck}
+        <GitPullRequestDialogSectionsBody
+          dialogProps={props}
+          showUnavailable={showUnavailable}
+          showCreateForm={showCreateForm}
         />
 
-        {createResult && (
-          <GitPullRequestSuccessCard
-            result={createResult}
-            onViewStatus={onViewStatus}
-            onOpenInBrowser={onOpenInBrowser}
-          />
-        )}
-
-        {!createResult && existingPr && (
-          <GitPullRequestExistingCard
-            pullRequest={existingPr}
-            onViewStatus={onViewStatus}
-            onOpenInBrowser={onOpenInBrowser}
-          />
-        )}
-
-        {showUnavailable && prepareResult && (
-          <GitPullRequestUnavailableSection
-            prepare={prepareResult}
-            onRecheck={onRecheck}
-            onOpenInBrowser={onOpenInBrowser}
-          />
-        )}
-
-        {showCreateForm && prepareResult && (
-          <>
-            <GitPullRequestBranchGuards
-              prepare={prepareResult}
-              baseBranch={baseBranch}
-              disabled={creating || preparing}
-              onPushBranchFirst={onPushBranchFirst}
-            />
-            <GitPullRequestCreateForm
-              prepare={prepareResult}
-              baseBranch={baseBranch}
-              title={title}
-              body={body}
-              draft={draft}
-              disabled={creating || preparing}
-              createError={createError}
-              createErrorCode={createErrorCode}
-              createErrorId={createErrorId}
-              onBaseBranchChange={onBaseBranchChange}
-              onTitleChange={onTitleChange}
-              onBodyChange={onBodyChange}
-              onDraftChange={onDraftChange}
-              onRecheck={onRecheck}
-            />
-          </>
-        )}
-
-        <DialogFooter className="mx-0 mb-0 flex-row items-center justify-end gap-2 border-0 bg-transparent p-0 pt-1">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={creating}
-            onClick={onClose}
-          >
-            {showCreateForm
-              ? t("pullRequests.cancelAction")
-              : t("pullRequests.closeAction")}
-          </Button>
-          {showCreateForm && (
-            <Button
-              type="button"
-              data-testid="pr-create-submit"
-              disabled={!guard.canSubmit}
-              onClick={onSubmit}
-            >
-              {creating ? <Spinner /> : <GitPullRequest />}
-              <span>{submitLabel}</span>
-            </Button>
-          )}
-        </DialogFooter>
+        <GitPullRequestDialogFooter
+          showCreateForm={showCreateForm}
+          creating={props.creating}
+          draft={props.draft}
+          hasCreateError={Boolean(props.createError)}
+          canSubmit={guard.canSubmit}
+          onClose={props.onClose}
+          onSubmit={props.onSubmit}
+        />
       </div>
     </>
   );

@@ -479,11 +479,12 @@ mod service_and_cache_tests {
             CreatePullRequestOutcome, CreatePullRequestRequest, GitDeliveryKind,
             PR_CACHE_MAX_ENTRIES, PR_CACHE_TTL_MS, PR_FAILURE_BACKOFF_BASE_MS,
             PR_FAILURE_BACKOFF_MAX_MS, PreparePullRequestRequest, ProviderAuthProbe,
-            PullRequestCache, PullRequestCacheKey, PullRequestCacheLookup, PullRequestChecksState,
-            PullRequestForgeKind, PullRequestLinkSource, PullRequestLinkedThreadsRequest,
-            PullRequestMergeability, PullRequestProvider, PullRequestProviderFuture,
-            PullRequestReviewDecision, PullRequestService, PullRequestSnapshot, PullRequestState,
-            PullRequestUnavailableReason, compute_pr_failure_backoff_ms,
+            PullRequestBranchRef, PullRequestCache, PullRequestCacheKey, PullRequestCacheLookup,
+            PullRequestChecksState, PullRequestForgeKind, PullRequestLinkSource,
+            PullRequestLinkedThreadsRequest, PullRequestMergeability, PullRequestProvider,
+            PullRequestProviderFuture, PullRequestReviewDecision, PullRequestService,
+            PullRequestSnapshot, PullRequestState, PullRequestUnavailableReason,
+            compute_pr_failure_backoff_ms,
         },
     };
 
@@ -544,6 +545,7 @@ mod service_and_cache_tests {
         open_pr: StdMutex<Option<PullRequestSnapshot>>,
         branch_pr_result: StdMutex<Result<Option<PullRequestSnapshot>, &'static str>>,
         create_error: StdMutex<Option<&'static str>>,
+        probe_auth_calls: AtomicUsize,
         find_branch_calls: AtomicUsize,
         create_calls: AtomicUsize,
         block_create: StdMutex<Option<(Arc<Notify>, Arc<Notify>)>>,
@@ -563,6 +565,7 @@ mod service_and_cache_tests {
                 open_pr: StdMutex::new(None),
                 branch_pr_result: StdMutex::new(Ok(None)),
                 create_error: StdMutex::new(None),
+                probe_auth_calls: AtomicUsize::new(0),
                 find_branch_calls: AtomicUsize::new(0),
                 create_calls: AtomicUsize::new(0),
                 block_create: StdMutex::new(None),
@@ -571,11 +574,12 @@ mod service_and_cache_tests {
     }
 
     impl PullRequestProvider for FakePullRequestProvider {
-        /// Returns the configured auth probe state.
+        /// Tracks call counts and returns the configured auth probe state.
         fn probe_auth<'a>(
             &'a self,
             _host: &'a str,
         ) -> PullRequestProviderFuture<'a, Result<ProviderAuthProbe, RuntimeError>> {
+            self.probe_auth_calls.fetch_add(1, Ordering::SeqCst);
             let probe = self.auth_probe.lock().unwrap().clone();
             Box::pin(async move { Ok(probe) })
         }
@@ -583,9 +587,7 @@ mod service_and_cache_tests {
         /// Returns the configured open PR snapshot, if any.
         fn find_open_pull_request<'a>(
             &'a self,
-            _host: &'a str,
-            _repository_key: &'a str,
-            _head_branch: &'a str,
+            _branch: PullRequestBranchRef<'a>,
         ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>>
         {
             let open = self.open_pr.lock().unwrap().clone();
@@ -595,9 +597,7 @@ mod service_and_cache_tests {
         /// Tracks call counts and returns the configured branch PR lookup outcome.
         fn find_branch_pull_request<'a>(
             &'a self,
-            _host: &'a str,
-            _repository_key: &'a str,
-            _head_branch: &'a str,
+            _branch: PullRequestBranchRef<'a>,
         ) -> PullRequestProviderFuture<'a, Result<Option<PullRequestSnapshot>, RuntimeError>>
         {
             self.find_branch_calls.fetch_add(1, Ordering::SeqCst);
@@ -1223,5 +1223,206 @@ mod service_and_cache_tests {
             .unwrap();
         assert_eq!(raced.outcome, CreatePullRequestOutcome::OpenedExisting);
         assert_eq!(raced.pull_request.number, 77);
+    }
+
+    /// Regression (S5): Verifies GHE/custom hosts consult PR cache and backoff windows BEFORE
+    /// probing `gh auth status`, avoiding redundant `probe_auth` calls on both cache hits and
+    /// active failure backoff windows while still probing on `force_refresh`.
+    #[tokio::test]
+    async fn ghe_custom_host_cache_hit_and_backoff_skip_probe_auth() {
+        let (root, work) = setup_github_repo("https://ghe.corp.example/org/service.git");
+        run_git(&work, &["checkout", "-b", "feat/ghe-cache"]);
+
+        let fake_provider = Arc::new(FakePullRequestProvider::default());
+        *fake_provider.auth_probe.lock().unwrap() = ProviderAuthProbe {
+            installed: true,
+            version: Some("2.67.0".into()),
+            authenticated: true,
+            account: Some("corp-dev".into()),
+            claimed_hosts: vec!["ghe.corp.example".into()],
+        };
+        let mut ghe_pr = sample_snapshot(301, "feat/ghe-cache", "main", false);
+        ghe_pr.host = "ghe.corp.example".into();
+        ghe_pr.repository_key = "org/service".into();
+        *fake_provider.branch_pr_result.lock().unwrap() = Ok(Some(ghe_pr));
+
+        let services = RuntimeServices::open_with_pull_request_provider(
+            &root.path().join("agent.sqlite3"),
+            [Arc::new(DummyProvider) as Arc<dyn ProviderAdapter>],
+            RuntimeServicesOptions::default(),
+            fake_provider.clone(),
+        )
+        .unwrap();
+        let ws = services
+            .runtime
+            .register_workspace(work.clone())
+            .await
+            .unwrap();
+
+        let clock_ms = Arc::new(AtomicI64::new(5_000_000));
+        let clock_reader = Arc::clone(&clock_ms);
+        let pr_service = PullRequestService::with_cache_config(
+            services.runtime.clone(),
+            services.git.clone(),
+            fake_provider.clone(),
+            PR_CACHE_MAX_ENTRIES,
+            PR_CACHE_TTL_MS as i64,
+            Arc::new(move || clock_reader.load(Ordering::SeqCst)),
+        );
+
+        // 1. Cold lookup probes auth once and fetches PR once, resolving forge kind as GHE.
+        let cold = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(cold.available);
+        assert!(!cold.from_cache);
+        assert_eq!(cold.forge_kind, PullRequestForgeKind::GitHubEnterprise);
+        assert_eq!(fake_provider.probe_auth_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(fake_provider.find_branch_calls.load(Ordering::SeqCst), 1);
+
+        // 2. Warm cache hit within TTL must NOT call `probe_auth` or `find_branch_pull_request`.
+        clock_ms.fetch_add(15_000, Ordering::SeqCst);
+        let cached = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(cached.available);
+        assert!(cached.from_cache);
+        assert_eq!(cached.forge_kind, PullRequestForgeKind::GitHubEnterprise);
+        assert_eq!(fake_provider.probe_auth_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(fake_provider.find_branch_calls.load(Ordering::SeqCst), 1);
+
+        // 3. After TTL expires and host becomes unclaimed (or provider fails), backoff is recorded
+        // and subsequent non-force calls during backoff must NOT spawn `probe_auth` again.
+        clock_ms.fetch_add(PR_CACHE_TTL_MS as i64, Ordering::SeqCst);
+        *fake_provider.auth_probe.lock().unwrap() = ProviderAuthProbe {
+            installed: true,
+            version: Some("2.67.0".into()),
+            authenticated: true,
+            account: Some("buktal".into()),
+            claimed_hosts: vec!["github.com".into()],
+        };
+        let unsupported = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(!unsupported.available);
+        assert_eq!(
+            unsupported.unavailable_reason,
+            Some(PullRequestUnavailableReason::UnsupportedHost)
+        );
+        assert_eq!(unsupported.retry_after_ms, Some(PR_FAILURE_BACKOFF_BASE_MS));
+        assert_eq!(fake_provider.probe_auth_calls.load(Ordering::SeqCst), 2);
+
+        clock_ms.fetch_add(10_000, Ordering::SeqCst);
+        let backoff_hit = pr_service
+            .get_branch_pull_request(BranchPullRequestStatusRequest {
+                workspace_id: ws.id,
+                worktree_path: None,
+                thread_id: None,
+                force_refresh: false,
+            })
+            .await
+            .unwrap();
+        assert!(!backoff_hit.available);
+        assert!(backoff_hit.from_cache);
+        assert_eq!(
+            backoff_hit.unavailable_reason,
+            Some(PullRequestUnavailableReason::UnsupportedHost)
+        );
+        assert_eq!(backoff_hit.retry_after_ms, Some(50_000));
+        assert_eq!(
+            fake_provider.probe_auth_calls.load(Ordering::SeqCst),
+            2,
+            "active backoff window for custom host must not re-run probe_auth"
+        );
+    }
+
+    /// Regression (S4): Verifies the post-push invalidation hook clears cached PR entries for BOTH
+    /// fetch and push remote URLs and BOTH `local_branch` and `target_branch`.
+    #[tokio::test]
+    async fn post_push_hook_invalidates_both_fetch_and_push_urls_and_local_and_target_branches() {
+        let (root, _work) = setup_github_repo("https://github.com/Buktal/pamu.git");
+        let fake_provider = Arc::new(FakePullRequestProvider::default());
+        let services = RuntimeServices::open_with_pull_request_provider(
+            &root.path().join("agent.sqlite3"),
+            [Arc::new(DummyProvider) as Arc<dyn ProviderAdapter>],
+            RuntimeServicesOptions::default(),
+            fake_provider.clone(),
+        )
+        .unwrap();
+
+        let clock_ms = Arc::new(AtomicI64::new(6_000_000));
+        let clock_reader = Arc::clone(&clock_ms);
+        let pr_service = PullRequestService::with_cache_config(
+            services.runtime.clone(),
+            services.git.clone(),
+            fake_provider,
+            PR_CACHE_MAX_ENTRIES,
+            PR_CACHE_TTL_MS as i64,
+            Arc::new(move || clock_reader.load(Ordering::SeqCst)),
+        );
+
+        let keys = [
+            PullRequestCacheKey::new("github.com", "Buktal/pamu", "feat/local"),
+            PullRequestCacheKey::new("github.com", "Buktal/pamu", "feat/remote"),
+            PullRequestCacheKey::new("github.com", "fork-owner/pamu", "feat/local"),
+            PullRequestCacheKey::new("github.com", "fork-owner/pamu", "feat/remote"),
+        ];
+        let untouched = PullRequestCacheKey::new("github.com", "Buktal/pamu", "feat/unrelated");
+
+        {
+            let mut cache = pr_service.inner.cache.lock().unwrap();
+            for key in &keys {
+                cache.record_success(
+                    key.clone(),
+                    Some(sample_snapshot(400, "feat/local", "main", false)),
+                    6_000_000,
+                );
+            }
+            cache.record_success(
+                untouched.clone(),
+                Some(sample_snapshot(401, "feat/unrelated", "main", false)),
+                6_000_000,
+            );
+        }
+
+        let hook = pr_service.weak_push_succeeded_hook();
+        hook(&crate::git::PushInvalidationTargets {
+            remote_urls: vec![
+                "https://github.com/Buktal/pamu.git".into(),
+                "git@github.com:fork-owner/pamu.git".into(),
+            ],
+            branches: vec!["feat/local".into(), "feat/remote".into()],
+        });
+
+        let mut cache = pr_service.inner.cache.lock().unwrap();
+        for key in &keys {
+            assert_eq!(
+                cache.lookup(key, 6_001_000),
+                PullRequestCacheLookup::Miss,
+                "expected {key:?} to be invalidated after push"
+            );
+        }
+        assert!(matches!(
+            cache.lookup(&untouched, 6_001_000),
+            PullRequestCacheLookup::Hit(Some(_))
+        ));
     }
 }

@@ -369,6 +369,113 @@ describe("Git workflow dialog bodies", () => {
     expect(partialHtml).not.toContain('data-testid="git-commit-message-input"');
   });
 
+  test("GitCommitDialogBody renders explicit Cancel push button while pushing in both commit form and partial-retry panel (S7)", async () => {
+    await i18n.changeLanguage("en-US");
+    const pushingFormHtml = renderToStaticMarkup(
+      createElement(
+        Dialog,
+        { open: true },
+        createElement(GitCommitDialogBody, {
+          status: makeStatus({ remotes: ["origin"] }),
+          platform: "windows",
+          includeUnstaged: true,
+          message: "feat: commit and push",
+          writeLeaseBusy: false,
+          mutationPending: true,
+          pushing: true,
+          cancellingPush: false,
+          errorKey: null,
+          errorDetail: null,
+          onMessageChange: NOOP,
+          onIncludeUnstagedChange: NOOP,
+          onSubmit: NOOP,
+          onSubmitAndPush: NOOP,
+          onCancelActivePush: NOOP,
+          onCancel: NOOP,
+        }),
+      ),
+    );
+    expect(
+      extractButtonTag(pushingFormHtml, "git-commit-cancel-push"),
+    ).not.toContain('disabled=""');
+    expect(pushingFormHtml).toContain(i18n.t("git.pushCancelActiveAction"));
+
+    const cancellingFormHtml = renderToStaticMarkup(
+      createElement(
+        Dialog,
+        { open: true },
+        createElement(GitCommitDialogBody, {
+          status: makeStatus({ remotes: ["origin"] }),
+          platform: "windows",
+          includeUnstaged: true,
+          message: "feat: commit and push",
+          writeLeaseBusy: false,
+          mutationPending: true,
+          pushing: true,
+          cancellingPush: true,
+          errorKey: null,
+          errorDetail: null,
+          onMessageChange: NOOP,
+          onIncludeUnstagedChange: NOOP,
+          onSubmit: NOOP,
+          onSubmitAndPush: NOOP,
+          onCancelActivePush: NOOP,
+          onCancel: NOOP,
+        }),
+      ),
+    );
+    expect(
+      extractButtonTag(cancellingFormHtml, "git-commit-cancel-push"),
+    ).toContain('disabled=""');
+    expect(cancellingFormHtml).toContain(i18n.t("git.pushCancellingAction"));
+
+    const partialPushingHtml = renderToStaticMarkup(
+      createElement(
+        Dialog,
+        { open: true },
+        createElement(GitCommitDialogBody, {
+          status: makeStatus({
+            remotes: ["origin"],
+            stagedCount: 0,
+            unstagedCount: 0,
+          }),
+          platform: "windows",
+          includeUnstaged: false,
+          message: "",
+          writeLeaseBusy: false,
+          mutationPending: true,
+          pushing: true,
+          cancellingPush: false,
+          errorKey: null,
+          errorDetail: null,
+          commitPushPartial: {
+            commitOid: "deadbeef1234567890abcdef1234567890abcdef",
+            shortOid: "deadbee",
+            branchName: "feat/push",
+            failure: {
+              kind: "timeout",
+              message: "Timed out",
+              outputExcerpt: null,
+              outputTruncated: false,
+              errorId: null,
+            },
+          },
+          onMessageChange: NOOP,
+          onIncludeUnstagedChange: NOOP,
+          onSubmit: NOOP,
+          onSubmitAndPush: NOOP,
+          onCancelActivePush: NOOP,
+          onRetryCommitPush: NOOP,
+          onOpenPushDialogFromPartial: NOOP,
+          onCancel: NOOP,
+        }),
+      ),
+    );
+    expect(
+      extractButtonTag(partialPushingHtml, "git-commit-cancel-push"),
+    ).not.toContain('disabled=""');
+  });
+
   test("GitBranchSwitchAssistDialogBody renders blocked, commit (live guard + null status), and retry-switch steps", async () => {
     await i18n.changeLanguage("en");
     const status = makeStatus();

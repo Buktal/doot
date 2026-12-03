@@ -278,6 +278,46 @@ describe("GitPullRequestDialogBody", () => {
     );
   });
 
+  test("surfaces behindCount > 0 with warning-surface banner and sync/push guidance in zh-CN and en-US (S2)", async () => {
+    const enBehindHtml = await renderDialog(
+      "en-US",
+      makeProps({
+        prepareResult: makePrepare({
+          ready: true,
+          branchPushed: true,
+          aheadCount: 0,
+          behindCount: 4,
+        }),
+      }),
+    );
+    expect(enBehindHtml).toContain('data-testid="pr-branch-behind-alert"');
+    expect(enBehindHtml).toContain("bg-warning-surface");
+    expect(enBehindHtml).toContain("text-warning-surface-foreground");
+    expect(enBehindHtml).toContain(
+      i18n.t("pullRequests.branchBehindTitle", { count: 4 }),
+    );
+    expect(enBehindHtml).toContain(
+      i18n.t("pullRequests.branchBehindDescription"),
+    );
+    expect(enBehindHtml).toContain('data-testid="pr-behind-push-action"');
+
+    const zhBehindHtml = await renderDialog(
+      "zh-CN",
+      makeProps({
+        prepareResult: makePrepare({
+          ready: true,
+          branchPushed: true,
+          aheadCount: 0,
+          behindCount: 2,
+        }),
+      }),
+    );
+    expect(zhBehindHtml).toContain('data-testid="pr-branch-behind-alert"');
+    expect(zhBehindHtml).toContain(
+      i18n.t("pullRequests.branchBehindTitle", { count: 2 }),
+    );
+  });
+
   test("renders Draft create form, permission-denied retry/recheck, and post-create success actions", async () => {
     const draftFormHtml = await renderDialog(
       "en-US",

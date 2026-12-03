@@ -29,6 +29,9 @@ export const pullRequestsLocale = defineLocaleBundle({
       branchAheadTitle: "本地有 {{count}} 个尚未推送的提交",
       branchAheadDescription:
         "建议先推送这些提交再创建 PR，以确保远端包含最新改动。",
+      branchBehindTitle: "当前分支落后远端 {{count}} 个提交",
+      branchBehindDescription:
+        "远端存在本地尚未同步的提交。建议先在终端执行 git pull / git rebase 同步并推送更新，避免创建过时的 PR 或合并冲突。",
       headEqualsBaseTitle: "源分支不能与目标基础分支相同",
       headEqualsBaseDescription:
         "当前源分支与目标分支均为「{{branch}}」。请修改目标基础分支，或切换至独立特性分支后再创建 PR。",
@@ -163,6 +166,9 @@ export const pullRequestsLocale = defineLocaleBundle({
       branchAheadTitle: "{{count}} local commit(s) are not pushed yet",
       branchAheadDescription:
         "Push your local commits first so the pull request reflects your latest changes.",
+      branchBehindTitle: "Branch is {{count}} commit(s) behind remote",
+      branchBehindDescription:
+        "The remote branch has newer commits not in your local history. Pull or rebase locally and push updates before creating a pull request to avoid stale diffs or conflicts.",
       headEqualsBaseTitle: "Head branch cannot match base branch",
       headEqualsBaseDescription:
         'Both head and base branches are "{{branch}}". Choose a different target base branch or switch to a feature branch.',

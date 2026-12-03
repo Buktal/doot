@@ -143,6 +143,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: editorStore.getState().getUnsavedFileSummaries(),
+      activeGitDeliveries: [],
     };
 
     // 1. Return to editing cancels host exit and preserves dirty buffers.
@@ -174,6 +175,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       ],
       pendingInteractions: [],
       unsavedFiles: editorStore.getState().getUnsavedFileSummaries(),
+      activeGitDeliveries: [],
     };
     useLifecycleStore.getState().openExitPrompt(mixedSummary);
 
@@ -214,6 +216,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: editorStore.getState().getUnsavedFileSummaries(),
+      activeGitDeliveries: [],
     });
 
     await useLifecycleStore.getState().discardUnsavedAndExit({
@@ -298,6 +301,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: editorStore.getState().getUnsavedFileSummaries(),
+      activeGitDeliveries: [],
     });
 
     const outcome = await useLifecycleStore.getState().saveAllAndExit({
@@ -353,6 +357,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
             activeTurns: [],
             pendingInteractions: [],
             unsavedFiles: [...syncedUnsaved],
+            activeGitDeliveries: [],
           });
         },
         cancelAppExit: async () => {},
@@ -446,6 +451,7 @@ describe("ExitConfirmDialogBody UI", () => {
               missingOnDisk: false,
             },
           ],
+          activeGitDeliveries: [],
         },
         exitSettling: false,
         exitSaving: false,
@@ -502,6 +508,7 @@ describe("ExitConfirmDialogBody UI", () => {
               missingOnDisk: true,
             },
           ],
+          activeGitDeliveries: [],
         },
         exitSettling: false,
         exitSaving: false,

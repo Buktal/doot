@@ -314,6 +314,42 @@ export function PullRequestStatusPopoverBody({
   );
 }
 
+// Renders the compact toolbar PR status pill trigger showing `#number`, review icon, and CI rollup dot.
+function PullRequestStatusTrigger({
+  pullRequest,
+}: {
+  pullRequest: PullRequestSnapshot;
+}) {
+  const { t } = useTranslation();
+  const checksMeta = resolveChecksStateMeta(pullRequest.checksState);
+
+  return (
+    <PopoverTrigger
+      render={
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          data-testid="git-changes-pr-status-trigger"
+          aria-label={t("pullRequests.statusTriggerAria", {
+            number: pullRequest.number,
+          })}
+          className="gap-1.5 font-mono"
+        />
+      }
+    >
+      <GitPullRequest className="size-3 shrink-0 text-muted-foreground" />
+      <span className="tabular-nums">#{pullRequest.number}</span>
+      <ReviewDecisionIcon decision={pullRequest.reviewDecision} />
+      <span
+        data-testid="git-changes-pr-checks-dot"
+        aria-hidden="true"
+        className={cn("size-2 shrink-0 rounded-full", checksMeta.dotClassName)}
+      />
+    </PopoverTrigger>
+  );
+}
+
 // Controlled toolbar PR status pill + floating popover showing reviews, grouped CI checks, and linked threads.
 export function PullRequestStatusPopover({
   pullRequest,
@@ -328,7 +364,6 @@ export function PullRequestStatusPopover({
   const activeThreadId = useNavigationStore((state) => state.activeThreadId);
 
   const slice = getExecutionRootPullRequestSlice(byRoot, activeRootKey);
-  const checksMeta = resolveChecksStateMeta(pullRequest.checksState);
 
   // Resets the completed-checks disclosure whenever the popover closes.
   useEffect(() => {
@@ -362,32 +397,7 @@ export function PullRequestStatusPopover({
         pullRequestStore.getState().setStatusPopoverOpen(nextOpen)
       }
     >
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-testid="git-changes-pr-status-trigger"
-            aria-label={t("pullRequests.statusTriggerAria", {
-              number: pullRequest.number,
-            })}
-            className="gap-1.5 font-mono"
-          />
-        }
-      >
-        <GitPullRequest className="size-3 shrink-0 text-muted-foreground" />
-        <span className="tabular-nums">#{pullRequest.number}</span>
-        <ReviewDecisionIcon decision={pullRequest.reviewDecision} />
-        <span
-          data-testid="git-changes-pr-checks-dot"
-          aria-hidden="true"
-          className={cn(
-            "size-2 shrink-0 rounded-full",
-            checksMeta.dotClassName,
-          )}
-        />
-      </PopoverTrigger>
+      <PullRequestStatusTrigger pullRequest={pullRequest} />
 
       <AppPopoverContent
         side="bottom"

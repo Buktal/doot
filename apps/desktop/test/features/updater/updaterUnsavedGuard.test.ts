@@ -188,6 +188,7 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
                 activeTurns: [],
                 pendingInteractions: [],
                 unsavedFiles: editorStore.getState().getUnsavedFileSummaries(),
+                activeGitDeliveries: [],
               },
             };
           }
@@ -351,6 +352,7 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
                 activeTurns: [],
                 pendingInteractions: [],
                 unsavedFiles: syncedUnsaved,
+                activeGitDeliveries: [],
               },
             };
           }
@@ -417,6 +419,7 @@ describe("UpdateStatusDialogBody unsaved files confirmation UI", () => {
         activeTurns: [],
         pendingInteractions: [],
         unsavedFiles: unsaved,
+        activeGitDeliveries: [],
       },
     };
 

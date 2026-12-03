@@ -64,6 +64,65 @@ export function navigateToPullRequestLinkedThread(
   proceed();
 }
 
+// Renders a single clickable linked-thread item with active, archived, and worktree indicators.
+function PullRequestLinkedThreadRow({
+  thread,
+  isCurrent,
+  onSelectThread,
+}: {
+  thread: PullRequestLinkedThread;
+  isCurrent: boolean;
+  onSelectThread: (thread: PullRequestLinkedThread) => void;
+}) {
+  const { t } = useTranslation();
+  const displayTitle =
+    thread.threadTitle?.trim() || t("pullRequests.linkedThreadUntitled");
+
+  return (
+    <button
+      type="button"
+      data-testid={`pr-linked-thread-${thread.threadId}`}
+      aria-current={isCurrent ? "true" : undefined}
+      onClick={() => onSelectThread(thread)}
+      className={cn(
+        "flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isCurrent && "bg-selected",
+      )}
+    >
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <MessageSquareText className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate text-ui-control font-medium text-foreground">
+            {displayTitle}
+          </span>
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          {isCurrent && (
+            <StatusBadge tone="info">
+              {t("pullRequests.linkedThreadCurrentBadge")}
+            </StatusBadge>
+          )}
+          {thread.archived && (
+            <StatusBadge tone="neutral" className="gap-1">
+              <Archive className="size-3" />
+              <span>{t("pullRequests.linkedThreadArchivedBadge")}</span>
+            </StatusBadge>
+          )}
+        </div>
+      </div>
+
+      {thread.worktreePath && (
+        <div className="flex min-w-0 items-center gap-1 pl-5 text-ui-xs text-muted-foreground">
+          <GitBranch className="size-3 shrink-0 text-subtle-foreground" />
+          <span className="min-w-0 truncate font-mono">
+            {thread.worktreeBranch ?? thread.worktreePath}
+          </span>
+        </div>
+      )}
+    </button>
+  );
+}
+
 // Renders local threads linked to the active Pull Request with one-click thread selection.
 export function PullRequestLinkedThreads({
   threads,
@@ -122,56 +181,14 @@ export function PullRequestLinkedThreads({
       data-testid="pr-linked-threads-section"
       className="flex max-h-40 flex-col gap-0.5 overflow-y-auto"
     >
-      {threads.map((thread) => {
-        const isCurrent = thread.threadId === activeThreadId;
-        const displayTitle =
-          thread.threadTitle?.trim() || t("pullRequests.linkedThreadUntitled");
-
-        return (
-          <button
-            key={thread.threadId}
-            type="button"
-            data-testid={`pr-linked-thread-${thread.threadId}`}
-            aria-current={isCurrent ? "true" : undefined}
-            onClick={() => onSelectThread(thread)}
-            className={cn(
-              "flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              isCurrent && "bg-selected",
-            )}
-          >
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                <MessageSquareText className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 truncate text-ui-control font-medium text-foreground">
-                  {displayTitle}
-                </span>
-              </span>
-              <div className="flex shrink-0 items-center gap-1">
-                {isCurrent && (
-                  <StatusBadge tone="info">
-                    {t("pullRequests.linkedThreadCurrentBadge")}
-                  </StatusBadge>
-                )}
-                {thread.archived && (
-                  <StatusBadge tone="neutral" className="gap-1">
-                    <Archive className="size-3" />
-                    <span>{t("pullRequests.linkedThreadArchivedBadge")}</span>
-                  </StatusBadge>
-                )}
-              </div>
-            </div>
-
-            {thread.worktreePath && (
-              <div className="flex min-w-0 items-center gap-1 pl-5 text-ui-xs text-muted-foreground">
-                <GitBranch className="size-3 shrink-0 text-subtle-foreground" />
-                <span className="min-w-0 truncate font-mono">
-                  {thread.worktreeBranch ?? thread.worktreePath}
-                </span>
-              </div>
-            )}
-          </button>
-        );
-      })}
+      {threads.map((thread) => (
+        <PullRequestLinkedThreadRow
+          key={thread.threadId}
+          thread={thread}
+          isCurrent={thread.threadId === activeThreadId}
+          onSelectThread={onSelectThread}
+        />
+      ))}
     </div>
   );
 }
