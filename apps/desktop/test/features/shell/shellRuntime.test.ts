@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RuntimeExitSummary } from "@pamu/contracts";
 import { gitWorkflowStore } from "@/features/git/workflow/gitWorkflowStore";
+import { pullRequestStore } from "@/features/pull-requests";
 import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
 import {
   registerGlobalShellShortcuts,
@@ -68,6 +69,7 @@ afterEach(() => {
     pushDialogOpen: false,
     switchAssistStep: null,
   });
+  pullRequestStore.getState().reset();
   useLifecycleStore.setState({
     exitPrompt: null,
     exitSettling: false,
@@ -216,6 +218,11 @@ describe("registerShellModalPredicates & subscribeHostMenuActions", () => {
       gitWorkflowStore.setState({ pushDialogOpen: true });
       expect(isBlockingModalOpen()).toBe(true);
       gitWorkflowStore.setState({ pushDialogOpen: false });
+      expect(isBlockingModalOpen()).toBe(false);
+
+      pullRequestStore.setState({ dialogOpen: true });
+      expect(isBlockingModalOpen()).toBe(true);
+      pullRequestStore.setState({ dialogOpen: false });
       expect(isBlockingModalOpen()).toBe(false);
     } finally {
       dispose();

@@ -1,11 +1,14 @@
 /**
- * Top source-switcher toolbar and status/error banners for `WorkspaceChangesPane`.
+ * Top source-switcher toolbar, compact Commit / Push / PR delivery actions,
+ * and status/error banners for `WorkspaceChangesPane`.
  */
 
-import type { GitDiffScope } from "@pamu/contracts";
+import type { GitDiffScope, PullRequestSnapshot } from "@pamu/contracts";
 import {
   AlertCircle,
+  CloudUpload,
   GitCommitHorizontal,
+  GitPullRequest,
   Lock,
   Minus,
   Plus,
@@ -21,6 +24,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  type NavigateToLinkedThreadOptions,
+  PullRequestStatusPopover,
+} from "@/features/pull-requests";
 import { cn } from "@/lib/utils";
 
 export interface WorkspaceChangesToolbarProps {
@@ -29,6 +36,11 @@ export interface WorkspaceChangesToolbarProps {
   stagedCount: number;
   visibleCount: number;
   totalChangeCount: number;
+  aheadCount: number;
+  hasUpstream: boolean;
+  hasRemotes: boolean;
+  detachedHead: boolean;
+  branchPullRequest: PullRequestSnapshot | null;
   writeLeaseBusy: boolean;
   mutating: boolean;
   refreshing: boolean;
@@ -36,17 +48,140 @@ export interface WorkspaceChangesToolbarProps {
   onSourceChange: (nextValues: string[]) => void;
   onBatchStageAction: () => void;
   onOpenCommitDialog: () => void;
+  onOpenPushDialog: () => void;
+  onOpenCreatePullRequest: () => void;
+  requestWorkspaceSwitch?: NavigateToLinkedThreadOptions["requestWorkspaceSwitch"];
   onManualRefresh: () => void;
   onDismissMutationError: () => void;
 }
 
-// Renders the unstaged/staged toggle bar, batch stage/commit/refresh actions, and status alerts.
+// Renders compact Push (with ahead count badge) and PR (Create PR or `#number` status popover) toolbar controls.
+function ChangesDeliveryActions({
+  aheadCount,
+  hasUpstream,
+  hasRemotes,
+  detachedHead,
+  branchPullRequest,
+  writeLeaseBusy,
+  mutating,
+  onOpenPushDialog,
+  onOpenCreatePullRequest,
+  requestWorkspaceSwitch,
+}: {
+  aheadCount: number;
+  hasUpstream: boolean;
+  hasRemotes: boolean;
+  detachedHead: boolean;
+  branchPullRequest: PullRequestSnapshot | null;
+  writeLeaseBusy: boolean;
+  mutating: boolean;
+  onOpenPushDialog: () => void;
+  onOpenCreatePullRequest: () => void;
+  requestWorkspaceSwitch?: NavigateToLinkedThreadOptions["requestWorkspaceSwitch"];
+}) {
+  const { t } = useTranslation();
+
+  const pushDisabled =
+    writeLeaseBusy ||
+    mutating ||
+    detachedHead ||
+    !hasRemotes ||
+    (hasUpstream && aheadCount === 0);
+  const pushTooltip = writeLeaseBusy
+    ? t("git.writeLeaseBlockedTooltip")
+    : detachedHead
+      ? t("git.detachedHeadRemoteActionTooltip")
+      : !hasRemotes
+        ? t("git.noRemoteConfiguredTooltip")
+        : hasUpstream && aheadCount === 0
+          ? t("git.pushUpToDateMessage")
+          : t("pullRequests.pushTriggerTooltip");
+
+  const createPrDisabled =
+    writeLeaseBusy || mutating || detachedHead || !hasRemotes;
+  const createPrTooltip = writeLeaseBusy
+    ? t("git.writeLeaseBlockedTooltip")
+    : detachedHead
+      ? t("git.detachedHeadRemoteActionTooltip")
+      : !hasRemotes
+        ? t("git.noRemoteConfiguredTooltip")
+        : t("git.createPullRequestAction");
+
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="git-changes-push-trigger"
+              disabled={pushDisabled}
+              onClick={onOpenPushDialog}
+              className="gap-1"
+            />
+          }
+        >
+          <CloudUpload />
+          <span>{t("pullRequests.pushTriggerShort")}</span>
+          {aheadCount > 0 && (
+            <span
+              data-testid="git-changes-push-ahead-badge"
+              className="font-mono text-ui-xs tabular-nums text-muted-foreground"
+            >
+              {t("git.composerPillAheadBadge", { count: aheadCount })}
+            </span>
+          )}
+        </TooltipTrigger>
+        <TooltipContent side="bottom">
+          <span className="text-ui-sm">{pushTooltip}</span>
+        </TooltipContent>
+      </Tooltip>
+
+      {branchPullRequest ? (
+        <PullRequestStatusPopover
+          pullRequest={branchPullRequest}
+          requestWorkspaceSwitch={requestWorkspaceSwitch}
+        />
+      ) : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                data-testid="git-changes-create-pr-trigger"
+                disabled={createPrDisabled}
+                onClick={onOpenCreatePullRequest}
+              />
+            }
+          >
+            <GitPullRequest />
+            <span>{t("pullRequests.createTriggerShort")}</span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <span className="text-ui-sm">{createPrTooltip}</span>
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </>
+  );
+}
+
+// Renders the unstaged/staged toggle bar, batch stage/commit/push/PR/refresh actions, and status alerts.
 export function WorkspaceChangesToolbar({
   activeSource,
   unstagedCount,
   stagedCount,
   visibleCount,
   totalChangeCount,
+  aheadCount,
+  hasUpstream,
+  hasRemotes,
+  detachedHead,
+  branchPullRequest,
   writeLeaseBusy,
   mutating,
   refreshing,
@@ -54,6 +189,9 @@ export function WorkspaceChangesToolbar({
   onSourceChange,
   onBatchStageAction,
   onOpenCommitDialog,
+  onOpenPushDialog,
+  onOpenCreatePullRequest,
+  requestWorkspaceSwitch,
   onManualRefresh,
   onDismissMutationError,
 }: WorkspaceChangesToolbarProps) {
@@ -73,7 +211,7 @@ export function WorkspaceChangesToolbar({
 
   return (
     <>
-      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border-subtle px-2.5 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle px-2.5 py-2">
         <ToggleGroup
           value={[activeSource]}
           onValueChange={onSourceChange}
@@ -108,7 +246,7 @@ export function WorkspaceChangesToolbar({
           </ToggleGroupItem>
         </ToggleGroup>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 flex-wrap items-center gap-1">
           {visibleCount > 0 && (
             <Tooltip>
               <TooltipTrigger
@@ -152,6 +290,19 @@ export function WorkspaceChangesToolbar({
               <span className="text-ui-sm">{commitTooltip}</span>
             </TooltipContent>
           </Tooltip>
+
+          <ChangesDeliveryActions
+            aheadCount={aheadCount}
+            hasUpstream={hasUpstream}
+            hasRemotes={hasRemotes}
+            detachedHead={detachedHead}
+            branchPullRequest={branchPullRequest}
+            writeLeaseBusy={writeLeaseBusy}
+            mutating={mutating}
+            onOpenPushDialog={onOpenPushDialog}
+            onOpenCreatePullRequest={onOpenCreatePullRequest}
+            requestWorkspaceSwitch={requestWorkspaceSwitch}
+          />
 
           <Tooltip>
             <TooltipTrigger

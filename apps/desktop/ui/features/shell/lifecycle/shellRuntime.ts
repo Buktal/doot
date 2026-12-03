@@ -12,6 +12,7 @@ import { requestAppExit, subscribeMenuActions } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
 import { checkpointRestoreDialogStore } from "@/features/checkpoints";
 import { gitWorkflowStore } from "@/features/git";
+import { isPullRequestDialogOpen } from "@/features/pull-requests";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage";
 import {
   type TerminalExecutionRootRef,
@@ -117,6 +118,9 @@ export function registerShellModalPredicates(): () => void {
         (git.switchAssistStep !== null && git.switchAssistContext !== null)
       );
     }),
+    registerModalPredicate("pull-request-dialog", () =>
+      isPullRequestDialogOpen(),
+    ),
     registerModalPredicate(
       "managed-worktrees-dialog",
       () => useManagedWorktreesDialogStore.getState().open,

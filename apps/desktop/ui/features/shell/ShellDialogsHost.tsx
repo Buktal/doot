@@ -7,6 +7,7 @@ import { useCallback } from "react";
 import { previewThreadDelete } from "@/agent/client";
 import { CheckpointRestoreDialog } from "@/features/checkpoints";
 import { GitWorkflowHost } from "@/features/git";
+import { PullRequestHost } from "@/features/pull-requests";
 import { UpdateStatusDialog } from "@/features/updater";
 import { UnsavedChangesDialog } from "@/features/workspace-pane";
 import { deleteWorkspaceThread } from "@/features/workspaces";
@@ -43,6 +44,7 @@ export function ShellDialogsHost({
       <UnsavedChangesDialog />
       <ThreadSearchDialog />
       <GitWorkflowHost />
+      <PullRequestHost />
       <ManagedWorktreesDialog />
       <CheckpointRestoreDialog />
       <ThreadDeleteDialog

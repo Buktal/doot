@@ -25,6 +25,7 @@ export interface OpenPullRequestDialogDetail {
   workspaceId?: string | null;
   worktreePath?: string | null;
   branchName?: string | null;
+  preferStatusPopover?: boolean;
 }
 
 /** Structured push failure payload retained in workflow state for inline recovery and retry. */

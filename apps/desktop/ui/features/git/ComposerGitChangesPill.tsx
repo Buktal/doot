@@ -616,13 +616,14 @@ export function ComposerGitChangesPill() {
     void gitWorkflowStore.getState().openPushDialog();
   };
 
-  // Closes the popover and dispatches the decoupled PR dialog open event.
+  // Closes the popover and dispatches the decoupled PR dialog / status popover open event.
   const handleOpenPullRequest = () => {
     setOpen(false);
     dispatchOpenPullRequestDialog({
       workspaceId,
       worktreePath,
       branchName: status.summary.currentBranch,
+      preferStatusPopover: isOpenPullRequest(activeBranchPullRequest),
     });
   };
 

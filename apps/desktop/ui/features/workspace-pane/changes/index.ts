@@ -10,3 +10,7 @@ export {
   WorkspaceChangesPane,
   type WorkspaceChangesPaneProps,
 } from "./WorkspaceChangesPane";
+export {
+  WorkspaceChangesToolbar,
+  type WorkspaceChangesToolbarProps,
+} from "./WorkspaceChangesToolbar";

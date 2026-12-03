@@ -11,6 +11,7 @@ import { checkpointsLocale } from "@/features/checkpoints/i18n";
 import { composerLocale } from "@/features/composer/i18n";
 import { gitLocale } from "@/features/git/i18n";
 import { providersLocale } from "@/features/providers/i18n";
+import { pullRequestsLocale } from "@/features/pull-requests/i18n";
 import { settingsLocale } from "@/features/settings/i18n";
 import { shellLocale } from "@/features/shell/i18n";
 import { storageLocale } from "@/features/storage/i18n";
@@ -30,6 +31,7 @@ export const DOMAIN_LOCALE_BUNDLES = {
   workspacePane: workspacePaneLocale,
   worktreeFlow: worktreeFlowLocale,
   git: gitLocale,
+  pullRequests: pullRequestsLocale,
   settings: settingsLocale,
   updater: updaterLocale,
   providers: providersLocale,
@@ -48,6 +50,7 @@ const zhTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.workspacePane["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.worktreeFlow["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.git["zh-CN"],
+  ...DOMAIN_LOCALE_BUNDLES.pullRequests["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.settings["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.updater["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.providers["zh-CN"],
@@ -66,6 +69,7 @@ const enTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.workspacePane["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.worktreeFlow["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.git["en-US"],
+  ...DOMAIN_LOCALE_BUNDLES.pullRequests["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.settings["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.updater["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.providers["en-US"],

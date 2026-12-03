@@ -504,14 +504,16 @@ export function GitPushDialog() {
   const workspaceId = useGitWorkflowStore((state) => state.workspaceId);
   const worktreePath = useGitWorkflowStore((state) => state.worktreePath);
 
-  // Dispatches the decoupled PR dialog open event after push and closes the push modal.
+  // Dispatches the decoupled PR dialog or status-popover open event after push and closes the push modal.
   const handleOpenPullRequest = () => {
     const branchName = pushResult?.localBranch ?? preview?.localBranch ?? null;
+    const preferStatusPopover = isOpenPullRequest(activeBranchPullRequest);
     gitWorkflowStore.getState().closePushDialog();
     dispatchOpenPullRequestDialog({
       workspaceId,
       worktreePath,
       branchName,
+      preferStatusPopover,
     });
   };
 

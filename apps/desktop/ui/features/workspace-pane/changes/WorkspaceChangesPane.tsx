@@ -19,9 +19,15 @@ import {
   useWriteLeaseBusy,
   workspaceGitStore,
 } from "@/features/git";
+import {
+  getExecutionRootPullRequestSlice,
+  pullRequestStore,
+  usePullRequestStore,
+} from "@/features/pull-requests";
 import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { useLayoutStore, useNoticeStore } from "@/state";
 import { fileTreeRevealStore } from "../file-tree/fileTreeRevealStore";
+import { useUnsavedGuardStore } from "../unsaved-guard";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import { GitChangeList } from "./GitChangeList";
@@ -63,6 +69,19 @@ export function WorkspaceChangesPane({
   const diffLoading = useWorkspaceGitStore((state) => state.diffLoading);
   const diffError = useWorkspaceGitStore((state) => state.diffError);
   const activeDiff = useWorkspaceGitStore((state) => state.activeDiff);
+  const prByRoot = usePullRequestStore((state) => state.byRoot);
+  const requestWorkspaceSwitch = useUnsavedGuardStore(
+    (state) => state.requestWorkspaceSwitch,
+  );
+
+  const prSlice = getExecutionRootPullRequestSlice(
+    prByRoot,
+    executionRoot?.rootKey ?? null,
+  );
+  const branchPullRequest =
+    prSlice.branchName === (status?.summary.currentBranch ?? null)
+      ? (prSlice.status?.pullRequest ?? null)
+      : null;
 
   const { containerRef, isWideLayout } = useWideSplitPane();
   const pathActions = useWorkspacePathActions({
@@ -120,11 +139,14 @@ export function WorkspaceChangesPane({
     }
   }, [activeSource]);
 
-  // Refreshes status and active diff manually.
+  // Refreshes local Git status, active diff, and current branch PR status manually.
   const handleManualRefresh = useCallback(() => {
     void workspaceGitStore
       .getState()
       .refreshStatus({ silent: false, invalidateDiffs: true });
+    void pullRequestStore
+      .getState()
+      .refreshBranchStatus({ forceRefresh: true });
   }, []);
 
   // Jumps to the Files tab and expands/highlights the changed file inside `WorkspaceFilesPane`.
@@ -214,6 +236,11 @@ export function WorkspaceChangesPane({
         stagedCount={stagedEntries.length}
         visibleCount={visibleEntries.length}
         totalChangeCount={totalChangeCount}
+        aheadCount={status?.summary.aheadCount ?? 0}
+        hasUpstream={Boolean(status?.summary.upstreamBranch)}
+        hasRemotes={(status?.summary.remotes.length ?? 0) > 0}
+        detachedHead={Boolean(status?.summary.detachedHead)}
+        branchPullRequest={branchPullRequest}
         writeLeaseBusy={writeLeaseBusy}
         mutating={mutating}
         refreshing={refreshing}
@@ -223,6 +250,13 @@ export function WorkspaceChangesPane({
         onOpenCommitDialog={() =>
           gitWorkflowStore.getState().openCommitDialog()
         }
+        onOpenPushDialog={() =>
+          void gitWorkflowStore.getState().openPushDialog()
+        }
+        onOpenCreatePullRequest={() =>
+          void pullRequestStore.getState().openCreatePullRequestDialog()
+        }
+        requestWorkspaceSwitch={requestWorkspaceSwitch}
         onManualRefresh={handleManualRefresh}
         onDismissMutationError={() =>
           workspaceGitStore.getState().dismissMutationError()
