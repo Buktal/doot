@@ -5,6 +5,7 @@
  */
 
 import type {
+  InterruptedCheckpointRestore,
   StreamMessage,
   ThreadSnapshot,
   TurnItemDetail,
@@ -537,5 +538,16 @@ export function useTurnItemDetail(
   const key = turnItemDetailKey(turnId, itemId);
   return useStore(threadProjectionStore, (state) =>
     threadId ? (state.projections[threadId]?.itemDetails[key] ?? null) : null,
+  );
+}
+
+// React selector hook exposing the active interrupted checkpoint restore transaction for one thread, or null.
+export function useThreadInterruptedRestore(
+  threadId: string | null,
+): InterruptedCheckpointRestore | null {
+  return useStore(threadProjectionStore, (state) =>
+    threadId
+      ? (state.projections[threadId]?.snapshot?.interruptedRestore ?? null)
+      : null,
   );
 }

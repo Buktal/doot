@@ -30,7 +30,7 @@ import {
   resolveCodeViewTokenizeMaxLength,
 } from "./codeViewModel";
 import { CODE_VIEW_UNSAFE_CSS } from "./codeViewStyles";
-import { useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
+import { useDiffWorkerPoolReady } from "./useDiffWorkerPoolReady";
 
 export interface CodeViewFileProps {
   type: "file";

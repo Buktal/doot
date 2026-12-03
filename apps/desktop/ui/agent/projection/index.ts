@@ -12,6 +12,7 @@ export {
   applyStreamMessage,
   changeAffectsThreadMetadata,
   getActiveTurn,
+  getInterruptedRestore,
   hasActiveTurn,
   isTurnStatusActive,
   isTurnStatusTerminal,
@@ -31,6 +32,7 @@ export {
   type ThreadProjectionStoreState,
   type ThreadStreamTransport,
   threadProjectionStore,
+  useThreadInterruptedRestore,
   useThreadProjection,
   useTurnItemDetail,
 } from "./store";

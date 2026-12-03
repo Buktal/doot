@@ -7,6 +7,7 @@ import type { LanguagePreference } from "@pamu/contracts";
 import i18n, { type ParseKeys } from "i18next";
 import { initReactI18next } from "react-i18next";
 import { markdownLocale } from "@/components/markdown/i18n";
+import { checkpointsLocale } from "@/features/checkpoints/i18n";
 import { composerLocale } from "@/features/composer/i18n";
 import { gitLocale } from "@/features/git/i18n";
 import { providersLocale } from "@/features/providers/i18n";
@@ -37,6 +38,7 @@ export const DOMAIN_LOCALE_BUNDLES = {
   storage: storageLocale,
   composer: composerLocale,
   worktreeManage: worktreeManageLocale,
+  checkpoints: checkpointsLocale,
   errors: errorsLocale,
 } as const;
 
@@ -54,6 +56,7 @@ const zhTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.storage["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.composer["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.worktreeManage["zh-CN"],
+  ...DOMAIN_LOCALE_BUNDLES.checkpoints["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.errors["zh-CN"],
 };
 
@@ -71,6 +74,7 @@ const enTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.storage["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.composer["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.worktreeManage["en-US"],
+  ...DOMAIN_LOCALE_BUNDLES.checkpoints["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.errors["en-US"],
 };
 

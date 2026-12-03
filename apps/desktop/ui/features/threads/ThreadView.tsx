@@ -21,12 +21,14 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   getActiveTurn,
+  getInterruptedRestore,
   threadProjectionStore,
   useThreadProjection,
 } from "@/agent/projection";
 import { Button } from "@/components/Button";
 import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
+import type { CheckpointRestoreContext } from "@/features/checkpoints";
 import {
   type ComposerEditorHandle,
   QueuedTurnBanner,
@@ -38,6 +40,7 @@ import {
   ComposerGitChangesPill,
   isGitWorkflowAvailable,
   useWorkspaceGitStore,
+  useWriteLeaseBusy,
 } from "@/features/git";
 import { getDefaultDriverCapabilities } from "@/features/providers";
 import { useLifecycleStore } from "@/features/shell/lifecycle";
@@ -322,6 +325,28 @@ export function ThreadView({
 
   const gitStatus = useWorkspaceGitStore((state) => state.status);
   const gitRootKey = useWorkspaceGitStore((state) => state.rootKey);
+  const writeLeaseBusy = useWriteLeaseBusy();
+  const interruptedRestore = getInterruptedRestore(snapshot);
+  const checkpointRestoreContext = useMemo<CheckpointRestoreContext>(
+    () => ({
+      isArchived,
+      workspaceMissing,
+      worktreeMissing,
+      hasInterruptedRestore: interruptedRestore !== null,
+      hasPendingInteraction: pendingRequests.length > 0,
+      activeTurnStatus: activeTurn?.status ?? null,
+      writeLeaseBusy,
+    }),
+    [
+      activeTurn?.status,
+      interruptedRestore,
+      isArchived,
+      pendingRequests.length,
+      workspaceMissing,
+      worktreeMissing,
+      writeLeaseBusy,
+    ],
+  );
   const showComposerGitPill =
     !isArchived &&
     !workspaceMissing &&
@@ -487,6 +512,7 @@ export function ThreadView({
           onLoadOlderHistory={handleLoadOlderHistory}
           onLoadNewerHistory={handleLoadNewerHistory}
           onJumpToLatestHistory={handleJumpToLatestHistory}
+          checkpointRestoreContext={checkpointRestoreContext}
         />
       ) : (
         <EmptyThreadOverview

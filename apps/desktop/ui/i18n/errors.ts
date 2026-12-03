@@ -41,6 +41,18 @@ export const errorsLocale = defineLocaleBundle({
         git_index_locked:
           "Git 索引正被其他进程占用（index.lock），请稍后重试。",
         git_invalid_path: "包含无效或越界的 Git 文件路径。",
+        checkpoint_not_found: "找不到对应的工作区检查点记录。",
+        checkpoint_unavailable:
+          "该工作区检查点快照已不可用或已被清理，无法查看差异或恢复。",
+        checkpoint_selection_empty: "请至少选择一个文件后再执行检查点恢复。",
+        checkpoint_conflict_confirmation_required:
+          "所选文件包含外部后续修改或未保存编辑缓冲，需要显式确认覆盖后才能恢复。",
+        checkpoint_restore_blocked:
+          "当前会话或执行根目录存在冲突操作，暂时无法执行检查点恢复。",
+        checkpoint_restore_failed:
+          "执行检查点恢复时发生错误，系统已尝试回退到恢复前状态。",
+        checkpoint_interrupted_restore_missing:
+          "找不到对应的中断恢复事务或恢复前快照已失效。",
         terminal_workspace_limit_reached:
           "当前工作区终端会话数量已达上限（最多 4 个）。",
         terminal_global_limit_reached:
@@ -192,6 +204,20 @@ export const errorsLocale = defineLocaleBundle({
           "The Git index is locked by another process (index.lock). Please try again shortly.",
         git_invalid_path:
           "The request contains an invalid or out-of-bounds Git file path.",
+        checkpoint_not_found:
+          "The requested workspace checkpoint was not found.",
+        checkpoint_unavailable:
+          "This workspace checkpoint snapshot is no longer available or has been pruned.",
+        checkpoint_selection_empty:
+          "Select at least one file before running a checkpoint restore.",
+        checkpoint_conflict_confirmation_required:
+          "Selected files include externally modified files or unsaved editor buffers. Confirm overwrite before restoring.",
+        checkpoint_restore_blocked:
+          "Checkpoint restore is currently blocked by an active operation on this thread or execution root.",
+        checkpoint_restore_failed:
+          "Checkpoint restore failed. Pamu attempted to roll back to the pre-restore state.",
+        checkpoint_interrupted_restore_missing:
+          "The interrupted checkpoint restore transaction or its pre-restore snapshot is no longer available.",
         terminal_workspace_limit_reached:
           "This workspace has reached the maximum of 4 terminal sessions.",
         terminal_global_limit_reached:

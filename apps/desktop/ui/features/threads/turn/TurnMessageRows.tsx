@@ -17,6 +17,10 @@ import {
   normalizeSearchNeedle,
 } from "@/components/markdown";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  type CheckpointRestoreContext,
+  TurnCheckpointCard,
+} from "@/features/checkpoints";
 import { TurnAttachmentsList } from "@/features/composer";
 import { cn } from "@/lib/utils";
 import { interruptedReasonKey } from "../submission/recoveryModel";
@@ -173,6 +177,7 @@ interface AssistantMessageRowProps {
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
   showRowHighlightRing?: boolean;
+  checkpointRestoreContext?: CheckpointRestoreContext;
 }
 
 // Renders one assistant response row with two-level work folding, Markdown prose, calm failure card, and status banners.
@@ -187,6 +192,7 @@ export function AssistantMessageRow({
   matches,
   activeMatchIndex,
   showRowHighlightRing = true,
+  checkpointRestoreContext,
 }: AssistantMessageRowProps) {
   const { t } = useTranslation();
   const active = isTurnStatusActive(turn.status);
@@ -293,6 +299,14 @@ export function AssistantMessageRow({
           <span>{interruptedNotice}</span>
         </div>
       )}
+
+      <TurnCheckpointCard
+        threadId={threadId}
+        turnId={turn.id}
+        turnStatus={turn.status}
+        checkpoint={turn.checkpoint}
+        restoreContext={checkpointRestoreContext}
+      />
     </div>
   );
 }
