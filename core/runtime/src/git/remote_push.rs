@@ -2,7 +2,7 @@
 //! user-native Git/SSH credential reuse, 5-minute timeout, 2 MiB per-stream output cap,
 //! cooperative cancellation with full process-tree reclamation, and redacted stderr classification.
 
-use std::{path::Path, process::Stdio, sync::Arc, time::Duration};
+use std::{collections::VecDeque, path::Path, process::Stdio, sync::Arc, time::Duration};
 
 use pamu_adapter_support::process::ManagedChild;
 use tokio::{
@@ -402,6 +402,8 @@ fn build_push_command(params: &ControlledPushParams<'_>) -> Command {
 }
 
 /// Reads an async pipe up to `max_bytes`, draining overflow without deadlocking the child process.
+/// When overflow occurs, retains a bounded diagnostic tail (up to `PUSH_OUTPUT_EXCERPT_MAX_BYTES`)
+/// within the `max_bytes` memory budget so trailing Git rejection/error lines remain classifiable.
 async fn read_bounded_push_stream<R: AsyncRead + Unpin>(
     mut pipe: Option<R>,
     max_bytes: usize,
@@ -413,6 +415,8 @@ async fn read_bounded_push_stream<R: AsyncRead + Unpin>(
         };
     };
     let mut collected = Vec::new();
+    let tail_budget = max_bytes.min(PUSH_OUTPUT_EXCERPT_MAX_BYTES);
+    let mut tail: VecDeque<u8> = VecDeque::new();
     let mut truncated = false;
     let mut chunk = [0u8; 8192];
 
@@ -425,18 +429,47 @@ async fn read_bounded_push_stream<R: AsyncRead + Unpin>(
                     collected.extend_from_slice(&chunk[..take]);
                     if take < n {
                         truncated = true;
+                        push_bounded_tail(&mut tail, &chunk[take..n], tail_budget);
                     }
                 } else if n > 0 {
                     truncated = true;
+                    push_bounded_tail(&mut tail, &chunk[..n], tail_budget);
                 }
             }
         }
+    }
+
+    if truncated && !tail.is_empty() {
+        let keep_head = max_bytes.saturating_sub(tail.len().saturating_add(1));
+        collected.truncate(keep_head);
+        if keep_head > 0 {
+            collected.push(b'\n');
+        }
+        collected.extend(tail);
     }
 
     BoundedStreamResult {
         text: String::from_utf8_lossy(&collected).into_owned(),
         truncated,
     }
+}
+
+/// Appends `bytes` into a bounded ring buffer retaining at most the last `cap` bytes.
+fn push_bounded_tail(tail: &mut VecDeque<u8>, bytes: &[u8], cap: usize) {
+    if cap == 0 || bytes.is_empty() {
+        return;
+    }
+    let slice = if bytes.len() >= cap {
+        tail.clear();
+        &bytes[bytes.len() - cap..]
+    } else {
+        let overflow = tail.len().saturating_add(bytes.len()).saturating_sub(cap);
+        if overflow > 0 {
+            tail.drain(..overflow);
+        }
+        bytes
+    };
+    tail.extend(slice.iter().copied());
 }
 
 /// Awaits stdout/stderr capture tasks and formats their combined redacted excerpt and truncation flag.
