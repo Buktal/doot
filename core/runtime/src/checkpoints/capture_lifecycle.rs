@@ -28,8 +28,8 @@ use super::{
     },
     service::{BASELINE_TIMEOUT_BACKOFF_THRESHOLD, CheckpointService},
     types::{
-        CHECKPOINT_REFS_PREFIX, CheckpointStatus, after_ref_name, before_ref_name,
-        thread_ref_prefix,
+        CHECKPOINT_REFS_PREFIX, CheckpointStatus, TurnCheckpointSummary, after_ref_name,
+        before_ref_name, thread_ref_prefix,
     },
 };
 
@@ -243,26 +243,27 @@ impl CheckpointService {
             .await;
     }
 
-    /// Captures the post-turn `after` snapshot, attributes changes, clears empty refs, broadcasts, and prunes FIFO.
+    /// Captures the post-turn `after` snapshot, attributes changes, clears empty refs, prunes FIFO,
+    /// and returns `(turn_id, summary)` updates for synchronous broadcast right after terminal `TurnState`.
     pub(super) async fn handle_capture_after(
         &self,
         thread_id: Uuid,
         turn_id: Uuid,
         _terminal_status: TurnStatus,
-    ) {
+    ) -> Vec<(Uuid, TurnCheckpointSummary)> {
         let Ok(Some(existing)) = self.inner.runtime.turn_checkpoint(thread_id, turn_id).await
         else {
-            return;
+            return Vec::new();
         };
         let root_key = normalize_identity_key(&existing.execution_root);
 
         if existing.status == CheckpointStatus::SkippedTimeout {
             self.probe_timeout_backoff_recovery(&existing.execution_root, &root_key, thread_id)
                 .await;
-            return;
+            return Vec::new();
         }
         if existing.status != CheckpointStatus::Capturing {
-            return;
+            return Vec::new();
         }
         let before_captured_at_secs = self
             .inner
@@ -271,7 +272,7 @@ impl CheckpointService {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&turn_id);
         let Some(before_commit) = existing.before_commit.clone() else {
-            return;
+            return Vec::new();
         };
         let after_ref = after_ref_name(thread_id, turn_id);
         let outcome = self
@@ -283,7 +284,7 @@ impl CheckpointService {
             )
             .await;
         self.apply_after_capture_outcome(existing, &root_key, after_ref, outcome)
-            .await;
+            .await
     }
 
     /// Executes blocking `after` snapshot capture, turn change attribution, and zero-change ref deletion.
@@ -336,14 +337,14 @@ impl CheckpointService {
     }
 
     /// Persists the final post-turn checkpoint record (`ready`, `empty`, `non_git`, or `error`),
-    /// broadcasts `TurnCheckpointUpdated`, and runs 64-checkpoint FIFO pruning when `ready`.
+    /// runs 64-checkpoint FIFO pruning when `ready`, and returns deferred broadcast summaries.
     async fn apply_after_capture_outcome(
         &self,
         mut record: StoredTurnCheckpoint,
         root_key: &str,
         after_ref: String,
         outcome: Result<Option<(CapturedSnapshot, ComputedTurnChanges)>, RuntimeError>,
-    ) {
+    ) -> Vec<(Uuid, TurnCheckpointSummary)> {
         let thread_id = record.thread_id;
         let now_ms = now_epoch_millis();
         let mut should_prune = false;
@@ -410,14 +411,20 @@ impl CheckpointService {
             }
         }
         record.updated_at = now_ms;
-        let _ = self
+        let mut broadcasts = Vec::new();
+        if self
             .inner
             .runtime
-            .upsert_turn_checkpoint_and_broadcast(&record, true)
-            .await;
-        if should_prune {
-            self.prune_thread_checkpoints_if_needed(thread_id).await;
+            .upsert_turn_checkpoint_and_broadcast(&record, false)
+            .await
+            .is_ok()
+        {
+            broadcasts.push((record.turn_id, record.to_summary()));
         }
+        if should_prune {
+            broadcasts.extend(self.prune_thread_checkpoints_if_needed(thread_id).await);
+        }
+        broadcasts
     }
 
     /// Probes whether an execution root in consecutive-timeout backoff has recovered on terminal turn settle.
@@ -493,10 +500,14 @@ impl CheckpointService {
             .await;
     }
 
-    /// Enforces `policy.max_checkpoints_per_thread` (default 64) by deleting the oldest hidden refs FIFO.
-    async fn prune_thread_checkpoints_if_needed(&self, thread_id: Uuid) {
+    /// Enforces `policy.max_checkpoints_per_thread` (default 64) by deleting the oldest hidden refs FIFO
+    /// and returning updated `pruned` summaries for deferred broadcast.
+    async fn prune_thread_checkpoints_if_needed(
+        &self,
+        thread_id: Uuid,
+    ) -> Vec<(Uuid, TurnCheckpointSummary)> {
         let Ok(all_rows) = self.inner.runtime.list_thread_checkpoints(thread_id).await else {
-            return;
+            return Vec::new();
         };
         let retain_limit = self.inner.policy.max_checkpoints_per_thread;
         let retained: Vec<&StoredTurnCheckpoint> = all_rows
@@ -511,7 +522,7 @@ impl CheckpointService {
             })
             .collect();
         if retained.len() <= retain_limit {
-            return;
+            return Vec::new();
         }
 
         let overflow = &retained[retain_limit..];
@@ -542,15 +553,11 @@ impl CheckpointService {
             })
             .await;
 
-        let _ = self
-            .inner
+        self.inner
             .runtime
-            .mark_turn_checkpoints_pruned_and_broadcast(
-                thread_id,
-                &pruned_turn_ids,
-                now_epoch_millis(),
-            )
-            .await;
+            .mark_turn_checkpoints_pruned(thread_id, &pruned_turn_ids, now_epoch_millis())
+            .await
+            .unwrap_or_default()
     }
 
     /// Batch-deletes all hidden Git refs and scratch capture indexes owned by `thread_ids`.

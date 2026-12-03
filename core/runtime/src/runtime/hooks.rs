@@ -461,35 +461,27 @@ impl AgentRuntime {
         state.store.list_thread_checkpoints(thread_id)
     }
 
-    /// Marks pruned checkpoints as `pruned` in SQLite and broadcasts updated summaries for each pruned turn.
-    pub(crate) async fn mark_turn_checkpoints_pruned_and_broadcast(
+    /// Marks pruned checkpoints as `pruned` in SQLite and returns updated summaries for deferred broadcast.
+    pub(crate) async fn mark_turn_checkpoints_pruned(
         &self,
         thread_id: Uuid,
         turn_ids: &[Uuid],
         updated_at: i64,
-    ) -> Result<usize, RuntimeError> {
+    ) -> Result<Vec<(Uuid, TurnCheckpointSummary)>, RuntimeError> {
         let mut state = self.inner.state.lock().await;
         if state.deleting_threads.contains(&thread_id) || turn_ids.is_empty() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
-        let count = state
+        let _ = state
             .store
             .mark_turn_checkpoints_pruned(turn_ids, updated_at)?;
+        let mut summaries = Vec::with_capacity(turn_ids.len());
         for &turn_id in turn_ids {
             if let Ok(Some(row)) = state.store.turn_checkpoint(thread_id, turn_id) {
-                let seq = state.broadcast_change(
-                    thread_id,
-                    ThreadChange::TurnCheckpointUpdated {
-                        turn_id,
-                        checkpoint: Some(Box::new(row.to_summary())),
-                    },
-                )?;
-                let _ = state
-                    .store
-                    .persist_seq_only(thread_id, seq, now_epoch_millis());
+                summaries.push((turn_id, row.to_summary()));
             }
         }
-        Ok(count)
+        Ok(summaries)
     }
 
     /// Inserts one newly started checkpoint restore transaction row (`applying`).
@@ -622,13 +614,14 @@ pub(crate) trait CheckpointLifecycleHook: Send + Sync {
         execution_root: PathBuf,
     ) -> CheckpointHookFuture<'_, ()>;
 
-    /// Captures the post-turn `after` snapshot, computes attributed file changes, broadcasts, and prunes FIFO.
+    /// Captures the post-turn `after` snapshot, persists attributed changes, enforces FIFO pruning,
+    /// and returns `(turn_id, summary)` updates to broadcast synchronously right after terminal `TurnState`.
     fn capture_after(
         &self,
         thread_id: Uuid,
         turn_id: Uuid,
         terminal_status: TurnStatus,
-    ) -> CheckpointHookFuture<'_, ()>;
+    ) -> CheckpointHookFuture<'_, Vec<(Uuid, TurnCheckpointSummary)>>;
 
     /// Cleans up an orphaned pre-turn baseline snapshot when a turn aborts before provider dispatch.
     fn abort_before(&self, thread_id: Uuid, turn_id: Uuid) -> CheckpointHookFuture<'_, ()>;

@@ -16,6 +16,7 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::{
+    checkpoints::TurnCheckpointSummary,
     model::TurnStatus,
     storage::{INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON},
 };
@@ -56,6 +57,35 @@ pub(super) struct ConnectionTask {
     pub _close_signal: watch::Sender<()>,
 }
 
+/// Captures a turn's post-turn `after` checkpoint off-lock while the turn still legitimately holds
+/// its write lease, returning deferred `TurnCheckpointUpdated` summaries for synchronous broadcast
+/// immediately after terminal `TurnState` and write-lease release.
+async fn capture_post_turn_checkpoint_if_needed(
+    runtime: &Arc<RuntimeInner>,
+    thread_id: Uuid,
+    generation: Uuid,
+    turn_id: Uuid,
+    status: TurnStatus,
+) -> Vec<(Uuid, TurnCheckpointSummary)> {
+    let hook = {
+        let state = runtime.state.lock().await;
+        let matching_turn = state
+            .connections
+            .get(&thread_id)
+            .filter(|connection| connection.generation == generation)
+            .and_then(|connection| connection.turn)
+            .is_some_and(|turn| turn.id == turn_id);
+        if !matching_turn {
+            return Vec::new();
+        }
+        state.prepare_post_turn_checkpoint(thread_id, turn_id, status)
+    };
+    let Some(hook) = hook else {
+        return Vec::new();
+    };
+    hook.capture_after(thread_id, turn_id, status).await
+}
+
 /// Opens the provider and settles an active turn if the connection ends.
 pub(super) async fn run_connection(task: ConnectionTask) {
     let ConnectionTask {
@@ -73,6 +103,27 @@ pub(super) async fn run_connection(task: ConnectionTask) {
     };
     let Some(runtime) = runtime.upgrade() else {
         return;
+    };
+    let pending_turn = {
+        let state = runtime.state.lock().await;
+        state
+            .connections
+            .get(&thread_id)
+            .filter(|connection| connection.generation == generation)
+            .and_then(|connection| connection.turn)
+    };
+    let checkpoint_updates = if let Some(turn) = pending_turn
+        && !closing
+    {
+        let status = if turn.status == TurnStatus::Stopping {
+            TurnStatus::Interrupted
+        } else {
+            TurnStatus::Failed
+        };
+        capture_post_turn_checkpoint_if_needed(&runtime, thread_id, generation, turn.id, status)
+            .await
+    } else {
+        Vec::new()
     };
     let mut state = runtime.state.lock().await;
     let Some(connection) = state
@@ -96,6 +147,7 @@ pub(super) async fn run_connection(task: ConnectionTask) {
             (TurnStatus::Failed, Some(reason))
         };
         let _ = state.finish(thread_id, turn.id, status, error, None);
+        state.broadcast_turn_checkpoints(thread_id, checkpoint_updates);
     }
     state.connections.remove(&thread_id);
 }
@@ -124,15 +176,29 @@ async fn forward_messages(
                     let Some(runtime_arc) = runtime.upgrade() else {
                         break "Pamu 会话已关闭".into();
                     };
+                    let checkpoint_updates = match &event {
+                        ProviderEvent::TurnFinished {
+                            turn_id, status, ..
+                        } if status.is_terminal() => {
+                            capture_post_turn_checkpoint_if_needed(
+                                &runtime_arc,
+                                thread_id,
+                                generation,
+                                *turn_id,
+                                *status,
+                            )
+                            .await
+                        }
+                        _ => Vec::new(),
+                    };
                     let streaming = runtime_arc.streaming;
-                    if let Err(error) = runtime_arc
-                        .state
-                        .lock()
-                        .await
-                        .receive(runtime, streaming, thread_id, generation, event)
+                    let mut state = runtime_arc.state.lock().await;
+                    if let Err(error) =
+                        state.receive(runtime, streaming, thread_id, generation, event)
                     {
                         break error.to_string();
                     }
+                    state.broadcast_turn_checkpoints(thread_id, checkpoint_updates);
                 }
                 None => break "Provider 连接已关闭".into(),
             }
@@ -152,6 +218,26 @@ pub(super) async fn stop_watchdog(
     let Some(inner) = inner.upgrade() else {
         return;
     };
+    let still_stopping = {
+        let state = inner.state.lock().await;
+        state
+            .connections
+            .get(&thread_id)
+            .filter(|connection| connection.generation == generation)
+            .and_then(|connection| connection.turn)
+            .is_some_and(|turn| turn.id == turn_id && turn.status == TurnStatus::Stopping)
+    };
+    if !still_stopping {
+        return;
+    }
+    let checkpoint_updates = capture_post_turn_checkpoint_if_needed(
+        &inner,
+        thread_id,
+        generation,
+        turn_id,
+        TurnStatus::Interrupted,
+    )
+    .await;
     let mut state = inner.state.lock().await;
     let Some(connection) = state
         .connections
@@ -167,5 +253,6 @@ pub(super) async fn stop_watchdog(
         return;
     }
     let _ = state.finish(thread_id, turn_id, TurnStatus::Interrupted, None, None);
+    state.broadcast_turn_checkpoints(thread_id, checkpoint_updates);
     state.connections.remove(&thread_id);
 }

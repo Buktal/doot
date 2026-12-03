@@ -59,7 +59,8 @@ pub async fn wait_turn_terminal(
     thread_id: Uuid,
     turn_id: Uuid,
 ) -> TurnStatus {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    // Allow sufficient headroom for heavy post-turn checkpoint snapshots (e.g. 500+ files under parallel CI contention).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let snap = runtime.snapshot(thread_id).await.unwrap();
         if let Some(turn) = snap.turns.iter().find(|turn| turn.id == turn_id)

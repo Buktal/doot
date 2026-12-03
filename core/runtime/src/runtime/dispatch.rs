@@ -488,21 +488,18 @@ impl State {
             )
         })();
 
-        // If a mutating turn has a pending checkpoint capture (or timeout backoff probe), run
-        // post-turn `after` capture asynchronously while holding the write lease so queued writers
-        // never overlap the snapshot, then always release the write lease on completion.
-        let deferred_checkpoint = self.prepare_post_turn_checkpoint(thread_id, turn_id, status);
-        if let Some((weak_inner, hook)) = deferred_checkpoint {
+        // Always release the workspace write lease synchronously when a turn settles so subscribers
+        // observing terminal `TurnState` never race a lingering lease (post-turn checkpoint `after`
+        // capture already ran off-lock in `connection.rs` prior to entering `finish`).
+        self.release_write_lease_and_promote(thread_id, Some(turn_id));
+
+        // If a turn failed before `connection.rs` could run `capture_after` (e.g. disconnected channel
+        // on `try_send`), clean up any orphaned `capturing` baseline ref in the background without
+        // retaining the write lease.
+        if let Some(hook) = self.orphaned_before_checkpoint_hook(thread_id, turn_id) {
             tokio::spawn(async move {
-                hook.capture_after(thread_id, turn_id, status).await;
-                if let Some(inner) = weak_inner.upgrade() {
-                    let mut state = inner.state.lock().await;
-                    state.release_write_lease_and_promote(thread_id, Some(turn_id));
-                }
+                hook.abort_before(thread_id, turn_id).await;
             });
-        } else {
-            // Always release the workspace write lease once the holding turn settles so FIFO waiters never starve.
-            self.release_write_lease_and_promote(thread_id, Some(turn_id));
         }
 
         result.inspect_err(|_| {
@@ -514,17 +511,14 @@ impl State {
         })
     }
 
-    /// Checks whether a newly settled terminal turn should defer write-lease release to run post-turn
-    /// checkpoint capture (`after` snapshot or timeout-backoff recovery probe).
-    fn prepare_post_turn_checkpoint(
+    /// Checks whether an active turn about to settle needs an off-lock post-turn `after` checkpoint
+    /// capture (or timeout-backoff recovery probe) before terminal `TurnState` and write-lease release.
+    pub(super) fn prepare_post_turn_checkpoint(
         &self,
         thread_id: Uuid,
         turn_id: Uuid,
         status: TurnStatus,
-    ) -> Option<(
-        Weak<RuntimeInner>,
-        std::sync::Arc<dyn super::hooks::CheckpointLifecycleHook>,
-    )> {
+    ) -> Option<std::sync::Arc<dyn super::hooks::CheckpointLifecycleHook>> {
         if !status.is_terminal() || self.shutting_down || self.deleting_threads.contains(&thread_id)
         {
             return None;
@@ -543,6 +537,52 @@ impl State {
             }
             _ => false,
         };
-        should_run.then(|| (self.weak_inner.clone(), hook))
+        should_run.then_some(hook)
+    }
+
+    /// Returns the checkpoint hook when `turn_id` still holds an unfinalized `capturing` row after
+    /// `finish` (e.g. immediate dispatch failure or shutdown) so its orphaned `before` ref can be cleaned.
+    fn orphaned_before_checkpoint_hook(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+    ) -> Option<std::sync::Arc<dyn super::hooks::CheckpointLifecycleHook>> {
+        if self.deleting_threads.contains(&thread_id) {
+            return None;
+        }
+        let record = self.store.turn_checkpoint(thread_id, turn_id).ok()??;
+        if record.status != crate::checkpoints::CheckpointStatus::Capturing {
+            return None;
+        }
+        let inner = self.weak_inner.upgrade()?;
+        inner
+            .checkpoint_hook
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Broadcasts deferred post-turn `TurnCheckpointUpdated` summaries right after terminal `TurnState`
+    /// and write-lease release so subscribers never see a checkpoint before the turn settles.
+    pub(super) fn broadcast_turn_checkpoints(
+        &mut self,
+        thread_id: Uuid,
+        updates: Vec<(Uuid, crate::checkpoints::TurnCheckpointSummary)>,
+    ) {
+        if updates.is_empty() || self.deleting_threads.contains(&thread_id) {
+            return;
+        }
+        let now_ms = now_epoch_millis();
+        for (turn_id, summary) in updates {
+            if let Ok(seq) = self.broadcast_change(
+                thread_id,
+                ThreadChange::TurnCheckpointUpdated {
+                    turn_id,
+                    checkpoint: Some(Box::new(summary)),
+                },
+            ) {
+                let _ = self.store.persist_seq_only(thread_id, seq, now_ms);
+            }
+        }
     }
 }

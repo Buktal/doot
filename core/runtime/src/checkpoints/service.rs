@@ -277,19 +277,21 @@ impl CheckpointLifecycleHook for ServiceLifecycleHook {
         })
     }
 
-    /// Captures the post-turn snapshot, computes attributed changes, broadcasts, and enforces FIFO pruning.
+    /// Captures the post-turn snapshot, persists attributed changes, enforces FIFO pruning, and returns deferred broadcasts.
     fn capture_after(
         &self,
         thread_id: Uuid,
         turn_id: Uuid,
         terminal_status: TurnStatus,
-    ) -> CheckpointHookFuture<'_, ()> {
+    ) -> CheckpointHookFuture<'_, Vec<(Uuid, super::types::TurnCheckpointSummary)>> {
         let weak = self.weak.clone();
         Box::pin(async move {
             if let Some(inner) = weak.upgrade() {
                 CheckpointService { inner }
                     .handle_capture_after(thread_id, turn_id, terminal_status)
-                    .await;
+                    .await
+            } else {
+                Vec::new()
             }
         })
     }
