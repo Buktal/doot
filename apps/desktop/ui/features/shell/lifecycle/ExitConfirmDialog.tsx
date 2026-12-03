@@ -172,6 +172,7 @@ export function ExitConfirmDialogBody({
   const pendingInteractions = exitPrompt?.pendingInteractions ?? [];
   const activeWorktreeCreations = exitPrompt?.activeWorktreeCreations ?? [];
   const activeCheckpointRestores = exitPrompt?.activeCheckpointRestores ?? [];
+  const activeGitDeliveries = exitPrompt?.activeGitDeliveries ?? [];
   const unsavedFiles = exitPrompt?.unsavedFiles ?? [];
   const mode = classifyExitContinuationMode(exitPrompt);
   const hasUnsavedFiles = mode === "unsaved_only" || mode === "combined";
@@ -207,6 +208,7 @@ export function ExitConfirmDialogBody({
             pendingInteractions={pendingInteractions}
             activeWorktreeCreations={activeWorktreeCreations}
             activeCheckpointRestores={activeCheckpointRestores}
+            activeGitDeliveries={activeGitDeliveries}
             unsavedFiles={unsavedFiles}
           />
         </div>
@@ -234,6 +236,7 @@ export function ExitConfirmDialog() {
   const pendingInteractions = exitPrompt?.pendingInteractions ?? [];
   const activeWorktreeCreations = exitPrompt?.activeWorktreeCreations ?? [];
   const activeCheckpointRestores = exitPrompt?.activeCheckpointRestores ?? [];
+  const activeGitDeliveries = exitPrompt?.activeGitDeliveries ?? [];
   const unsavedFiles = exitPrompt?.unsavedFiles ?? [];
   const mode = classifyExitContinuationMode(exitPrompt);
   const hasUnsavedFiles = mode === "unsaved_only" || mode === "combined";
@@ -277,6 +280,7 @@ export function ExitConfirmDialog() {
             pendingInteractions={pendingInteractions}
             activeWorktreeCreations={activeWorktreeCreations}
             activeCheckpointRestores={activeCheckpointRestores}
+            activeGitDeliveries={activeGitDeliveries}
             unsavedFiles={unsavedFiles}
           />
         </div>

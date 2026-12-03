@@ -169,6 +169,7 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
             unsavedFiles: [],
             activeWorktreeCreations: [],
             activeCheckpointRestores: [],
+            activeGitDeliveries: [],
           },
     }));
     const confirmHost = overrides?.confirmHostExitFn ?? confirmAppExit;

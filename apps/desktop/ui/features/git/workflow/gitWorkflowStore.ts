@@ -7,9 +7,12 @@
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import {
+  cancelGitPush,
   commitGitChanges,
   createGitBranch,
   listGitBranches,
+  previewGitPush,
+  pushGitBranch,
   switchGitBranch,
 } from "@/agent/client";
 import { extractErrorMessage } from "@/i18n";
@@ -29,8 +32,10 @@ import {
   resolveBranchMutationErrorKey,
   resolveDefaultIncludeUnstaged,
 } from "./gitWorkflowModel";
+import { createPushWorkflowActions } from "./gitWorkflowPush";
 import {
   commitBlockReasonToErrorKey,
+  EMPTY_PUSH_STATE,
   EMPTY_SWITCH_ASSIST_STATE,
   type GitWorkflowCallbacks,
   type GitWorkflowStoreState,
@@ -52,6 +57,9 @@ const defaultTransport: GitWorkflowTransport = {
   switchGitBranch,
   createGitBranch,
   commitGitChanges,
+  previewGitPush,
+  pushGitBranch,
+  cancelGitPush,
 };
 
 // Creates an isolated Git workflow store coordinating branch operations, switch-assist recovery, and local commits.
@@ -89,13 +97,29 @@ export function createGitWorkflowStore(
       getCallbacks: () => callbacks,
     });
 
+    const pushActions = createPushWorkflowActions({
+      set,
+      get,
+      transport,
+      gitStore,
+      activeExecutionRoot,
+      getWorkspaceGen: () => workspaceGen,
+      getCallbacks: () => callbacks,
+    });
+
     return {
       ...INITIAL_GIT_WORKFLOW_STATE,
       ...switchAssistActions,
+      ...pushActions,
 
       // Attaches host-level feedback and query-invalidation callbacks without recreating the store.
       setCallbacks: (nextCallbacks) => {
         callbacks = { ...nextCallbacks };
+      },
+
+      // Syncs the active branch's pull-request snapshot so composer pill and push dialog reflect PR state.
+      setActiveBranchPullRequest: (activeBranchPullRequest) => {
+        set({ activeBranchPullRequest });
       },
 
       // Syncs execution-root binding and invalidates stale cached branch snapshots whenever external Git state changes.
@@ -128,15 +152,16 @@ export function createGitWorkflowStore(
           return;
         }
 
+        const branchChanged = current.syncedBranch !== currentBranch;
         const branchOrRevisionChanged =
-          current.syncedRevision !== revision ||
-          current.syncedBranch !== currentBranch;
+          current.syncedRevision !== revision || branchChanged;
         if (branchOrRevisionChanged) {
-          // Drop stale local branch list snapshots so TitleBar and popovers stay consistent after external `git switch`.
+          // Drop stale local branch list snapshots (and stale branch PR badge on branch switch) after external Git updates.
           set({
             syncedRevision: revision,
             syncedBranch: currentBranch,
             branchesResult: null,
+            ...(branchChanged ? { activeBranchPullRequest: null } : {}),
           });
         }
       },
@@ -283,14 +308,15 @@ export function createGitWorkflowStore(
         }
       },
 
-      // Opens the host-mounted Create Branch dialog (closing any open Commit dialog while preserving its draft).
+      // Opens the host-mounted Create Branch dialog (closing any open Commit or idle Push dialog while preserving commit draft).
       openCreateBranchDialog: () =>
-        set({
+        set((state) => ({
           commitDialogOpen: false,
+          ...(state.pushing ? {} : EMPTY_PUSH_STATE),
           createBranchOpen: true,
           createBranchErrorKey: null,
           createBranchErrorDetail: null,
-        }),
+        })),
 
       // Closes the Create Branch dialog and clears its transient input and error state.
       closeCreateBranchDialog: () =>
@@ -393,24 +419,30 @@ export function createGitWorkflowStore(
       // Opens the local Commit Dialog with smart default `includeUnstaged` initialization.
       openCommitDialog: () => {
         const status = gitStore.getState().status;
-        set({
+        set((state) => ({
+          ...(state.pushing ? {} : EMPTY_PUSH_STATE),
           commitDialogOpen: true,
           commitIncludeUnstaged: resolveDefaultIncludeUnstaged(status),
           commitErrorKey: null,
           commitError: null,
-        });
+          commitPushPartial: null,
+        }));
       },
 
-      // Closes the local Commit Dialog, preserving or clearing the draft as requested.
+      // Closes the local Commit Dialog (blocked while pushing), preserving or clearing the draft as requested.
       closeCommitDialog: (options) =>
-        set((state) => ({
-          commitDialogOpen: false,
-          commitErrorKey: null,
-          commitError: null,
-          commitMessageDraft: options?.clearDraft
-            ? ""
-            : state.commitMessageDraft,
-        })),
+        set((state) => {
+          if (state.pushing || state.mutationPending) return state;
+          return {
+            commitDialogOpen: false,
+            commitErrorKey: null,
+            commitError: null,
+            commitPushPartial: null,
+            commitMessageDraft: options?.clearDraft
+              ? ""
+              : state.commitMessageDraft,
+          };
+        }),
 
       // Updates the multiline commit message draft and clears prior submission errors.
       setCommitMessage: (message) =>

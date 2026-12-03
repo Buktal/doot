@@ -6,8 +6,17 @@ import type {
   GitBranchMutationResult,
   GitCommitRequest,
   GitCommitResult,
+  GitPushBranchRequest,
+  GitPushBranchResult,
+  GitPushPreview,
+  GitPushPreviewRequest,
+  PullRequestSnapshot,
 } from "@pamu/contracts";
 import type { TranslationKey, TranslationParams } from "@/i18n";
+import type {
+  CommitPushPartialState,
+  GitPushFailureState,
+} from "./gitPushModel";
 import type {
   CommitSubmitBlockReason,
   GitSwitchAssistContext,
@@ -32,6 +41,11 @@ export interface GitWorkflowTransport {
     worktreePath?: string | null;
   }) => Promise<GitBranchMutationResult>;
   commitGitChanges: (request: GitCommitRequest) => Promise<GitCommitResult>;
+  previewGitPush?: (request: GitPushPreviewRequest) => Promise<GitPushPreview>;
+  pushGitBranch?: (
+    request: GitPushBranchRequest,
+  ) => Promise<GitPushBranchResult>;
+  cancelGitPush?: (operationId: string) => Promise<boolean>;
 }
 
 export interface GitWorkflowCallbacks {
@@ -75,6 +89,22 @@ export interface GitWorkflowDataState {
   commitMessageDraft: string;
   commitErrorKey: TranslationKey | null;
   commitError: string | null;
+  commitPushPartial: CommitPushPartialState | null;
+
+  pushDialogOpen: boolean;
+  pushPreviewLoading: boolean;
+  pushPreview: GitPushPreview | null;
+  pushPreviewError: string | null;
+  pushPreviewErrorId: string | null;
+  selectedRemote: string | null;
+  confirmDefaultBranch: boolean;
+  pushing: boolean;
+  cancellingPush: boolean;
+  activePushOperationId: string | null;
+  pushResult: GitPushBranchResult | null;
+  pushFailure: GitPushFailureState | null;
+
+  activeBranchPullRequest: PullRequestSnapshot | null;
 }
 
 export interface GitWorkflowStoreState extends GitWorkflowDataState {
@@ -86,6 +116,7 @@ export interface GitWorkflowStoreState extends GitWorkflowDataState {
     revision: number;
     currentBranch: string | null;
   }) => void;
+  setActiveBranchPullRequest: (pr: PullRequestSnapshot | null) => void;
   loadBranches: (options?: { force?: boolean }) => Promise<void>;
   requestSwitchBranch: (branchName: string) => Promise<boolean>;
 
@@ -106,6 +137,21 @@ export interface GitWorkflowStoreState extends GitWorkflowDataState {
   setCommitMessage: (message: string) => void;
   setCommitIncludeUnstaged: (includeUnstaged: boolean) => void;
   submitCommit: () => Promise<boolean>;
+  submitCommitAndPush: () => Promise<boolean>;
+  retryCommitPush: () => Promise<boolean>;
+  openPushDialogFromCommitPartial: () => Promise<void>;
+
+  openPushDialog: (options?: {
+    remoteOverride?: string | null;
+    preserveFailure?: GitPushFailureState | null;
+  }) => Promise<void>;
+  closePushDialog: () => void;
+  refreshPushPreview: (remoteOverride?: string | null) => Promise<void>;
+  selectPushRemote: (remoteName: string) => Promise<void>;
+  setConfirmDefaultBranch: (confirmed: boolean) => void;
+  switchFromPushToCreateBranch: () => void;
+  submitPush: () => Promise<boolean>;
+  cancelActivePush: () => Promise<boolean>;
 
   reset: () => void;
 }
@@ -116,6 +162,21 @@ export const EMPTY_SWITCH_ASSIST_STATE = {
   switchAssistCommitDraft: "",
   switchAssistErrorKey: null,
   switchAssistError: null,
+} as const;
+
+export const EMPTY_PUSH_STATE = {
+  pushDialogOpen: false,
+  pushPreviewLoading: false,
+  pushPreview: null,
+  pushPreviewError: null,
+  pushPreviewErrorId: null,
+  selectedRemote: null,
+  confirmDefaultBranch: false,
+  pushing: false,
+  cancellingPush: false,
+  activePushOperationId: null,
+  pushResult: null,
+  pushFailure: null,
 } as const;
 
 export const INITIAL_GIT_WORKFLOW_STATE: GitWorkflowDataState = {
@@ -142,6 +203,11 @@ export const INITIAL_GIT_WORKFLOW_STATE: GitWorkflowDataState = {
   commitMessageDraft: "",
   commitErrorKey: null,
   commitError: null,
+  commitPushPartial: null,
+
+  ...EMPTY_PUSH_STATE,
+
+  activeBranchPullRequest: null,
 };
 
 // Maps every commit-submit guard block reason to a localized static i18n key (null only when already pending).

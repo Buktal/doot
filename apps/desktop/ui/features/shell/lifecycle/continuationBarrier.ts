@@ -105,6 +105,7 @@ export interface ExitContinuationSummaryInput {
   pendingApprovals?: number;
   activeWorktreeCreations?: readonly unknown[] | number;
   activeCheckpointRestores?: readonly unknown[] | number;
+  activeGitDeliveries?: readonly unknown[] | number;
   unsavedFiles?: readonly unknown[] | number;
   summary?: RuntimeExitSummary | null;
 }
@@ -152,10 +153,12 @@ export function classifyExitContinuationMode(
     (input.pendingApprovals ?? 0) > 0 ||
     countSummaryField(input.activeWorktreeCreations) > 0 ||
     countSummaryField(input.activeCheckpointRestores) > 0 ||
+    countSummaryField(input.activeGitDeliveries) > 0 ||
     (input.summary?.activeTurns.length ?? 0) > 0 ||
     (input.summary?.pendingInteractions.length ?? 0) > 0 ||
     (input.summary?.activeWorktreeCreations?.length ?? 0) > 0 ||
-    (input.summary?.activeCheckpointRestores?.length ?? 0) > 0;
+    (input.summary?.activeCheckpointRestores?.length ?? 0) > 0 ||
+    (input.summary?.activeGitDeliveries?.length ?? 0) > 0;
 
   if (hasUnsaved && hasActiveWork) return "combined";
   if (hasUnsaved) return "unsaved_only";

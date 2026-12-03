@@ -65,6 +65,7 @@ afterEach(() => {
   gitWorkflowStore.setState({
     createBranchOpen: false,
     commitDialogOpen: false,
+    pushDialogOpen: false,
     switchAssistStep: null,
   });
   useLifecycleStore.setState({
@@ -210,6 +211,11 @@ describe("registerShellModalPredicates & subscribeHostMenuActions", () => {
       gitWorkflowStore.setState({ commitDialogOpen: true });
       expect(isBlockingModalOpen()).toBe(true);
       gitWorkflowStore.setState({ commitDialogOpen: false });
+      expect(isBlockingModalOpen()).toBe(false);
+
+      gitWorkflowStore.setState({ pushDialogOpen: true });
+      expect(isBlockingModalOpen()).toBe(true);
+      gitWorkflowStore.setState({ pushDialogOpen: false });
       expect(isBlockingModalOpen()).toBe(false);
     } finally {
       dispose();

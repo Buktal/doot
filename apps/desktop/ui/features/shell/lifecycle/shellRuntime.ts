@@ -113,6 +113,7 @@ export function registerShellModalPredicates(): () => void {
       return (
         git.createBranchOpen ||
         git.commitDialogOpen ||
+        git.pushDialogOpen ||
         (git.switchAssistStep !== null && git.switchAssistContext !== null)
       );
     }),
