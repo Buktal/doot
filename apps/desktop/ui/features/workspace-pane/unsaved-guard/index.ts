@@ -2,7 +2,10 @@
  * Narrow facade for external file synchronization and unsaved-buffer guards.
  * Conflict diff UI components stay internal to `workspace-pane` so headless consumers do not pull in Vite worker modules.
  */
-export { useWorkspaceFileExternalSync } from "./fileExternalSync";
+export {
+  notifyFileTreeDirsChanged,
+  useWorkspaceFileExternalSync,
+} from "./fileExternalSync";
 export {
   UnsavedChangesDialog,
   UnsavedChangesDialogBody,

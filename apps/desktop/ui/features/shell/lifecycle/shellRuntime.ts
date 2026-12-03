@@ -10,6 +10,7 @@ import { useEffect, useRef } from "react";
 import { threadProjectionStore } from "@/agent/projection";
 import { requestAppExit, subscribeMenuActions } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
+import { checkpointRestoreDialogStore } from "@/features/checkpoints/checkpointRestoreDialogStore";
 import { gitWorkflowStore } from "@/features/git";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage";
 import {
@@ -118,6 +119,10 @@ export function registerShellModalPredicates(): () => void {
     registerModalPredicate(
       "managed-worktrees-dialog",
       () => useManagedWorktreesDialogStore.getState().open,
+    ),
+    registerModalPredicate(
+      "checkpoint-restore-dialog",
+      () => checkpointRestoreDialogStore.getState().open,
     ),
   ];
   return () => {

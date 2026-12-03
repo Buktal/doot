@@ -4,13 +4,14 @@
  */
 
 import type {
+  ActiveCheckpointRestoreSummary,
   ActiveTurnSummary,
   ActiveWorktreeCreationSummary,
   PendingInteractionSummary,
   TurnStatus,
   UnsavedFileBufferSummary,
 } from "@pamu/contracts";
-import { FolderGit2, ShieldAlert } from "lucide-react";
+import { FolderGit2, ShieldAlert, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Separator } from "@/components/ui/separator";
@@ -26,23 +27,78 @@ function exitTurnStatusKey(status: TurnStatus): TranslationKey {
   return "thread.statusRunning";
 }
 
-// Renders active turns, pending approvals/questions, active worktree creations, and unsaved files shared by quit and update-restart guards.
+// Renders in-flight checkpoint restores blocking safe exit or update restart.
+function ExitCheckpointRestoresSection({
+  activeCheckpointRestores,
+}: {
+  activeCheckpointRestores: readonly ActiveCheckpointRestoreSummary[];
+}) {
+  const { t } = useTranslation();
+  if (activeCheckpointRestores.length === 0) return null;
+
+  return (
+    <section
+      data-testid="exit-checkpoint-restores-section"
+      className="flex flex-col gap-1.5"
+    >
+      <div className="flex items-center gap-1.5">
+        <Undo2 className="size-3.5 text-warning" />
+        <span className="text-ui-xs font-medium text-muted-foreground">
+          {t("exit.activeCheckpointRestoresHeading", {
+            count: activeCheckpointRestores.length,
+          })}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {activeCheckpointRestores.map((item) => (
+          <div
+            key={item.txId}
+            data-testid={`exit-checkpoint-restore-${item.txId}`}
+            className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2"
+          >
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="truncate text-ui-control font-medium text-card-foreground">
+                {item.threadTitle ?? t("thread.untitled")}
+              </span>
+              <span className="truncate font-mono text-ui-xs text-muted-foreground tabular-nums">
+                {item.selectedFileCount === 1
+                  ? t("exit.checkpointRestoreFilesCountOne")
+                  : t("exit.checkpointRestoreFilesCount", {
+                      count: item.selectedFileCount,
+                    })}
+              </span>
+            </div>
+            <StatusBadge tone="warning" className="shrink-0 font-normal">
+              {t("exit.checkpointRestoreStatus")}
+            </StatusBadge>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// Renders active turns, pending approvals/questions, active worktree creations, active checkpoint restores, and unsaved files shared by quit and update-restart guards.
 export function ExitPendingWorkSummary({
   activeTurns,
   pendingInteractions,
   activeWorktreeCreations = [],
+  activeCheckpointRestores = [],
   unsavedFiles = [],
 }: {
   activeTurns: readonly ActiveTurnSummary[];
   pendingInteractions: readonly PendingInteractionSummary[];
   activeWorktreeCreations?: readonly ActiveWorktreeCreationSummary[];
+  activeCheckpointRestores?: readonly ActiveCheckpointRestoreSummary[];
   unsavedFiles?: readonly UnsavedFileBufferSummary[];
 }) {
   const { t } = useTranslation();
   const hasTurnOrInteractionWork =
     activeTurns.length > 0 || pendingInteractions.length > 0;
-  const hasRuntimeWork =
+  const hasPriorBeforeCheckpoints =
     hasTurnOrInteractionWork || activeWorktreeCreations.length > 0;
+  const hasRuntimeWork =
+    hasPriorBeforeCheckpoints || activeCheckpointRestores.length > 0;
 
   return (
     <>
@@ -160,6 +216,14 @@ export function ExitPendingWorkSummary({
           </div>
         </section>
       )}
+
+      {hasPriorBeforeCheckpoints && activeCheckpointRestores.length > 0 && (
+        <Separator />
+      )}
+
+      <ExitCheckpointRestoresSection
+        activeCheckpointRestores={activeCheckpointRestores}
+      />
 
       {hasRuntimeWork && unsavedFiles.length > 0 && <Separator />}
 

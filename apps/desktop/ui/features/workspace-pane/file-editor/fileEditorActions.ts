@@ -294,10 +294,15 @@ export function createFileEditorActions(
   return {
     loadTabPreview,
 
-    // Silently refreshes an open tab from disk (clean reload without flicker; dirty conflict/missing detection).
+    // Silently refreshes an open tab from disk (clean reload without flicker; optional forceClean reset for overwritten drafts).
     refreshTabFromDisk: async (rootKey, rawPath, options) => {
       const relativePath = normalizeRelativePath(rawPath);
       if (!findTab(rootKey, relativePath)) return;
+      if (options?.forceClean) {
+        updateTab(rootKey, relativePath, (entry) =>
+          applyResetTabToCleanPreview(entry),
+        );
+      }
       await loadTabPreview(rootKey, relativePath, {
         silent: options?.silent ?? true,
         preserveViewMode: true,

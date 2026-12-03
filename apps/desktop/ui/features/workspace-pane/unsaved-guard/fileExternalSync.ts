@@ -18,6 +18,7 @@ import { createWorkspaceExternalChangeSubscription } from "@/features/workspaces
 import {
   type ExecutionRootTarget,
   matchesExecutionRootEvent,
+  normalizeExecutionRootPathKey,
 } from "@/lib/executionRoot";
 import type { WorkspaceFileEditorStoreState } from "../file-editor/fileEditorModel";
 import { useWorkspaceFileEditorStore } from "../file-editor/fileEditorStore";
@@ -70,6 +71,7 @@ const activeShellControllerByRoot = new Map<
   string,
   WorkspaceFileExternalSyncController
 >();
+const executionRootKeyByRoot = new Map<string, string>();
 
 // Computes the bounded watch registration payload based on mounted tree folders and open/dirty file tabs.
 export function computeWorkspaceWatchTarget(params: {
@@ -149,6 +151,30 @@ export function registerActiveFileTreeSyncBridge(
 // Notifies the active shell sync controller that the mounted file tree's expanded directory set changed.
 export function notifyFileTreeExpandedDirsChanged(rootKey: string): void {
   void activeShellControllerByRoot.get(rootKey)?.syncWatchedDirs();
+}
+
+// Immediately notifies any mounted file tree matching `rootKey` or `executionRoot` to refresh changed directories.
+export function notifyFileTreeDirsChanged(params: {
+  executionRoot: string;
+  rootKey?: string | null;
+  relativeDirs: readonly string[];
+}): void {
+  if (params.relativeDirs.length === 0) return;
+  if (params.rootKey) {
+    const direct = activeTreeBridgeByRoot.get(params.rootKey);
+    if (direct) {
+      direct.onWatchDirsChanged(params.relativeDirs);
+      return;
+    }
+  }
+  const normalizedTarget = normalizeExecutionRootPathKey(params.executionRoot);
+  if (!normalizedTarget) return;
+  for (const [candidateRootKey, boundExecKey] of executionRootKeyByRoot) {
+    if (boundExecKey !== normalizedTarget) continue;
+    activeTreeBridgeByRoot
+      .get(candidateRootKey)
+      ?.onWatchDirsChanged(params.relativeDirs);
+  }
 }
 
 // Creates a lifecycle-managed multi-signal external sync bridge for one active execution root.
@@ -329,11 +355,18 @@ export function useWorkspaceFileExternalSync(
       },
     });
     activeShellControllerByRoot.set(rootKey, controller);
+    const normalizedExecKey = normalizeExecutionRootPathKey(
+      executionRootKey || worktreePath || "",
+    );
+    if (normalizedExecKey) {
+      executionRootKeyByRoot.set(rootKey, normalizedExecKey);
+    }
     void controller.start();
 
     return () => {
       if (activeShellControllerByRoot.get(rootKey) === controller) {
         activeShellControllerByRoot.delete(rootKey);
+        executionRootKeyByRoot.delete(rootKey);
       }
       controller.dispose();
     };

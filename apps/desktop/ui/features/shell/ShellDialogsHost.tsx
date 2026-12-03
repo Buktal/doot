@@ -5,6 +5,7 @@
 import type { DeleteThreadOptions, Thread } from "@pamu/contracts";
 import { useCallback } from "react";
 import { previewThreadDelete } from "@/agent/client";
+import { CheckpointRestoreDialog } from "@/features/checkpoints";
 import { GitWorkflowHost } from "@/features/git";
 import { UpdateStatusDialog } from "@/features/updater";
 import { UnsavedChangesDialog } from "@/features/workspace-pane";
@@ -43,6 +44,7 @@ export function ShellDialogsHost({
       <ThreadSearchDialog />
       <GitWorkflowHost />
       <ManagedWorktreesDialog />
+      <CheckpointRestoreDialog />
       <ThreadDeleteDialog
         thread={pendingBannerDelete}
         onInspectImpact={previewThreadDelete}

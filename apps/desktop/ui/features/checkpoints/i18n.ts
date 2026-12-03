@@ -72,6 +72,81 @@ export const checkpointsLocale = defineLocaleBundle({
       diffEmptyTitle: "无文本差异内容",
       diffEmptyDescription:
         "该文件在本轮检查点中未产生可展示的文本差异（可能为空文件或仅模式变更）。",
+      restoreDialogTitle: "预览并恢复工作区文件",
+      restoreDialogDescription:
+        "仅恢复所选路径的工作区文件至检查点前状态，不修改对话历史与 Git 暂存区。",
+      restoreDialogAriaLabel: "工作区检查点恢复预览",
+      restoreScopeLabel: "恢复范围",
+      restoreScopeTurn: "仅本轮改动",
+      restoreScopeCumulative: "本轮及后续累计改动",
+      restoreScopeCumulativeHint:
+        "当前范围涵盖 {{count}} 个检查点轮次，将所选路径恢复到本轮执行前状态。",
+      restoreLoadingPreview: "正在检测磁盘状态与外部修改冲突…",
+      restorePreviewErrorTitle: "无法加载恢复预览",
+      restorePreviewRetry: "重试预览",
+      restoreEmptyPreview: "当前范围内没有可恢复的文件更改。",
+      restoreGroupSafeTitle: "可安全恢复（{{count}}）",
+      restoreGroupSafeHint: "磁盘内容与该轮结束状态一致，默认勾选恢复。",
+      restoreGroupConflictsTitle: "存在外部或编辑器修改（{{count}}）",
+      restoreGroupConflictsHint:
+        "默认不勾选以保留当前版本；展开对比差异后可按需勾选覆盖。",
+      restoreGroupUnavailableTitle: "不可自动恢复（{{count}}）",
+      restoreGroupUnavailableHint: "以下路径当前无法自动恢复，已禁用勾选。",
+      restoreSelectAllSafe: "全选安全项",
+      restoreClearSafe: "取消安全项",
+      restoreActionDeleteCreated: "删除新建文件",
+      restoreActionRestoreContent: "还原内容",
+      restoreActionRestoreDeleted: "恢复已删文件",
+      restoreActionRevertRename: "还原重命名",
+      restoreClassificationSafe: "可安全恢复",
+      restoreClassificationExternal: "外部已修改",
+      restoreClassificationUnsaved: "编辑器未保存",
+      restoreClassificationUnavailable: "不可恢复",
+      restoreReasonModifiedOnDisk: "该轮结束后磁盘文件已被再次修改",
+      restoreReasonDeletedOnDisk: "该轮结束后磁盘文件已被删除",
+      restoreReasonRecreatedOnDisk: "该轮结束后同路径文件被重新创建",
+      restoreReasonUnsavedInEditor:
+        "Pamu 编辑器中存在未保存修改（覆盖将丢弃草稿）",
+      restoreReasonInvalidPath: "路径越界或包含不允许访问的目录",
+      restoreReasonRefMissing: "检查点快照引用缺失或已被清理",
+      restoreReasonSubmoduleUnsupported: "不支持自动恢复 Git 子模块",
+      restoreReasonUnreadableDiskEntry: "无法读取磁盘目标路径状态",
+      restoreReasonTypeIncompatible:
+        "磁盘文件类型与检查点不兼容（例如被替换为目录或符号链接）",
+      restoreReasonUnavailableFallback: "当前文件状态不支持自动恢复",
+      restoreInlineDiffExpand: "展开对比差异",
+      restoreInlineDiffCollapse: "收起对比差异",
+      restoreDiffModeImpact: "恢复影响（当前 → 检查点前）",
+      restoreDiffModeTurn: "本轮改动（检查点前 → 后）",
+      restoreOverwriteConfirmLabel:
+        "我已核对冲突差异，确认覆盖所选 {{count}} 个存在外部修改或未保存草稿的文件。",
+      restoreToctouNoticeTitle: "检测到磁盘文件刚发生外部修改，预览已刷新",
+      restoreToctouNoticeDescription:
+        "为防止覆盖最新改动，系统已取消提交并重新核对文件状态。请复核后再次确认恢复。",
+      restoreErrorTitle: "恢复工作区文件失败",
+      restoreErrorIdLabel: "Pamu 错误编号：{{errorId}}",
+      restoreSelectionSummary: "已选择 {{selected}} / {{total}} 个文件",
+      restoreCancel: "取消",
+      restoreConfirmAction: "确认恢复（{{count}}）",
+      restoreConfirmActionEmpty: "确认恢复",
+      restoreSubmittingAction: "正在恢复…",
+      interruptedBannerTitle: "上次工作区文件恢复在完成前中断",
+      interruptedBannerDescription:
+        "检测到未完成的文件恢复事务，涉及 {{count}} 个文件。建议先回退到恢复前状态，或确认保留当前工作区文件。",
+      interruptedBannerDescriptionOne:
+        "检测到未完成的文件恢复事务，涉及 1 个文件。建议先回退到恢复前状态，或确认保留当前工作区文件。",
+      interruptedBannerMoreFiles: "等共 {{count}} 个文件",
+      interruptedBannerPreRestoreUnavailable:
+        "恢复前快照引用已不可用，无法自动回退；你可以检查当前工作区并手动清除此提示。",
+      interruptedRollbackAction: "回退到恢复前状态",
+      interruptedRollingBackAction: "正在回退…",
+      interruptedDismissAction: "保持当前工作区并清除提示",
+      interruptedDismissConfirmTitle: "确认保留当前工作区并清除提示？",
+      interruptedDismissConfirmDescription:
+        "清除后将保留当前磁盘文件现状，并清理该次中断事务的恢复前快照，后续无法再一键回退。",
+      interruptedDismissConfirmAction: "确认保留并清除",
+      interruptedDismissingAction: "正在清除…",
+      interruptedActionErrorTitle: "处理中断恢复事务失败",
     },
   },
   "en-US": {
@@ -154,6 +229,97 @@ export const checkpointsLocale = defineLocaleBundle({
       diffEmptyTitle: "No textual diff",
       diffEmptyDescription:
         "No displayable text diff was produced for this file in this turn checkpoint.",
+      restoreDialogTitle: "Preview & restore workspace files",
+      restoreDialogDescription:
+        "Restores only the selected workspace files to their pre-turn checkpoint state without altering conversation history or the Git staging area.",
+      restoreDialogAriaLabel: "Workspace checkpoint restore preview",
+      restoreScopeLabel: "Restore scope",
+      restoreScopeTurn: "This turn only",
+      restoreScopeCumulative: "Cumulative through latest",
+      restoreScopeCumulativeHint:
+        "Covers {{count}} checkpoint turns and restores selected paths back to the state before this turn.",
+      restoreLoadingPreview:
+        "Checking disk state and external modification conflicts…",
+      restorePreviewErrorTitle: "Unable to load restore preview",
+      restorePreviewRetry: "Retry preview",
+      restoreEmptyPreview:
+        "No restorable file changes were found in this scope.",
+      restoreGroupSafeTitle: "Safe to restore ({{count}})",
+      restoreGroupSafeHint:
+        "Disk content matches the turn end snapshot and is selected by default.",
+      restoreGroupConflictsTitle:
+        "External or editor changes detected ({{count}})",
+      restoreGroupConflictsHint:
+        "Unchecked by default to preserve your current version. Inspect the diff and check individual files to overwrite.",
+      restoreGroupUnavailableTitle: "Cannot restore automatically ({{count}})",
+      restoreGroupUnavailableHint:
+        "These paths cannot be restored automatically and remain disabled.",
+      restoreSelectAllSafe: "Select all safe",
+      restoreClearSafe: "Clear safe",
+      restoreActionDeleteCreated: "Delete created file",
+      restoreActionRestoreContent: "Restore content",
+      restoreActionRestoreDeleted: "Restore deleted file",
+      restoreActionRevertRename: "Revert rename",
+      restoreClassificationSafe: "Safe",
+      restoreClassificationExternal: "Modified externally",
+      restoreClassificationUnsaved: "Unsaved in editor",
+      restoreClassificationUnavailable: "Unavailable",
+      restoreReasonModifiedOnDisk:
+        "Modified on disk after this checkpoint completed",
+      restoreReasonDeletedOnDisk:
+        "Deleted on disk after this checkpoint completed",
+      restoreReasonRecreatedOnDisk:
+        "Recreated on disk after this checkpoint completed",
+      restoreReasonUnsavedInEditor:
+        "Unsaved edits exist in Pamu editor (overwriting discards the draft)",
+      restoreReasonInvalidPath:
+        "Path escapes the workspace or targets a restricted directory",
+      restoreReasonRefMissing:
+        "Checkpoint snapshot reference is missing or was pruned",
+      restoreReasonSubmoduleUnsupported:
+        "Git submodules cannot be restored automatically",
+      restoreReasonUnreadableDiskEntry:
+        "Unable to inspect the target path on disk",
+      restoreReasonTypeIncompatible:
+        "Disk entry type is incompatible with the checkpoint (such as a directory or symlink)",
+      restoreReasonUnavailableFallback:
+        "This file cannot be restored automatically",
+      restoreInlineDiffExpand: "Inspect diff",
+      restoreInlineDiffCollapse: "Hide diff",
+      restoreDiffModeImpact: "Restore impact (disk → before)",
+      restoreDiffModeTurn: "Turn changes (before → after)",
+      restoreOverwriteConfirmLabel:
+        "I reviewed the conflict diffs and confirm overwriting {{count}} externally modified or unsaved file(s).",
+      restoreToctouNoticeTitle:
+        "External file changes detected; preview refreshed",
+      restoreToctouNoticeDescription:
+        "To protect your latest edits, restore was paused and disk state was re-verified. Review the updated list before confirming again.",
+      restoreErrorTitle: "Failed to restore workspace files",
+      restoreErrorIdLabel: "Pamu Error ID: {{errorId}}",
+      restoreSelectionSummary: "{{selected}} of {{total}} file(s) selected",
+      restoreCancel: "Cancel",
+      restoreConfirmAction: "Restore ({{count}})",
+      restoreConfirmActionEmpty: "Restore",
+      restoreSubmittingAction: "Restoring…",
+      interruptedBannerTitle:
+        "A previous workspace restore was interrupted before completion",
+      interruptedBannerDescription:
+        "An incomplete checkpoint restore affecting {{count}} files was detected. Roll back to the pre-restore state or confirm keeping the current workspace.",
+      interruptedBannerDescriptionOne:
+        "An incomplete checkpoint restore affecting 1 file was detected. Roll back to the pre-restore state or confirm keeping the current workspace.",
+      interruptedBannerMoreFiles: "+{{count}} more",
+      interruptedBannerPreRestoreUnavailable:
+        "The pre-restore snapshot is no longer available for automatic rollback. Inspect your workspace and dismiss this notice when ready.",
+      interruptedRollbackAction: "Roll back to pre-restore state",
+      interruptedRollingBackAction: "Rolling back…",
+      interruptedDismissAction: "Keep current workspace & dismiss",
+      interruptedDismissConfirmTitle:
+        "Keep current workspace and dismiss notice?",
+      interruptedDismissConfirmDescription:
+        "Your current disk files will remain untouched and the interrupted transaction's pre-restore snapshot will be cleaned up so one-click rollback will no longer be available.",
+      interruptedDismissConfirmAction: "Keep workspace & dismiss",
+      interruptedDismissingAction: "Dismissing…",
+      interruptedActionErrorTitle: "Could not resolve interrupted restore",
     },
   },
 });

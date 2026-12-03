@@ -37,6 +37,7 @@ export {
   createUnsavedBuffersHostSync,
   createUnsavedGuardStore,
   focusFailedSaveTab,
+  notifyFileTreeDirsChanged,
   UnsavedChangesDialog,
   UnsavedChangesDialogBody,
   UnsavedFileList,

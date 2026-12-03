@@ -76,11 +76,14 @@ function UpdateDialogExitConfirmSection({
   const pendingInteractions = confirmation.summary.pendingInteractions;
   const activeWorktreeCreations =
     confirmation.summary.activeWorktreeCreations ?? [];
+  const activeCheckpointRestores =
+    confirmation.summary.activeCheckpointRestores ?? [];
   const unsavedFiles = confirmation.summary.unsavedFiles;
   const hasDetailedItems =
     activeTurns.length > 0 ||
     pendingInteractions.length > 0 ||
     activeWorktreeCreations.length > 0 ||
+    activeCheckpointRestores.length > 0 ||
     unsavedFiles.length > 0;
 
   return (
@@ -111,6 +114,7 @@ function UpdateDialogExitConfirmSection({
         activeTurns={activeTurns}
         pendingInteractions={pendingInteractions}
         activeWorktreeCreations={activeWorktreeCreations}
+        activeCheckpointRestores={activeCheckpointRestores}
         unsavedFiles={unsavedFiles}
       />
     </div>

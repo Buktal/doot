@@ -402,7 +402,7 @@ export interface WorkspaceFileEditorStoreState {
   refreshTabFromDisk: (
     rootKey: string,
     relativePath: string,
-    options?: { silent?: boolean },
+    options?: { silent?: boolean; forceClean?: boolean },
   ) => Promise<void>;
   recheckExecutionRootTabsFromDisk: (
     rootKey: string,

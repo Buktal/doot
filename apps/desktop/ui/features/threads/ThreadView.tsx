@@ -28,7 +28,10 @@ import {
 import { Button } from "@/components/Button";
 import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
-import type { CheckpointRestoreContext } from "@/features/checkpoints";
+import {
+  type CheckpointRestoreContext,
+  InterruptedRestoreBanner,
+} from "@/features/checkpoints";
 import {
   type ComposerEditorHandle,
   QueuedTurnBanner,
@@ -445,6 +448,8 @@ export function ThreadView({
           onRebuild={() => void handleRebuildWorktree()}
         />
       )}
+
+      <InterruptedRestoreBanner threadId={thread.id} />
 
       {streamError !== null && (
         <div className="shrink-0 px-6 pt-3">
