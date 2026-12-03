@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import type { CheckpointRestoreContext } from "@/features/checkpoints";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { threadViewMemory } from "../threadViewMemory";
@@ -66,6 +67,7 @@ interface ConversationTimelineProps {
   onLoadOlderHistory?: () => void;
   onLoadNewerHistory?: () => void;
   onJumpToLatestHistory?: () => void;
+  checkpointRestoreContext?: CheckpointRestoreContext;
 }
 
 // Summarizes a timeline row's streaming content footprint using the precomputed assistant presentation model.
@@ -118,6 +120,7 @@ export function ConversationTimeline({
   onLoadOlderHistory,
   onLoadNewerHistory,
   onJumpToLatestHistory,
+  checkpointRestoreContext,
 }: ConversationTimelineProps) {
   const { t } = useTranslation();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -346,6 +349,7 @@ export function ConversationTimeline({
         matches={rowMatches}
         activeMatchIndex={activeMatchIndex}
         showRowHighlightRing={showMarkdownFallbackRing}
+        checkpointRestoreContext={checkpointRestoreContext}
       />
     );
   };

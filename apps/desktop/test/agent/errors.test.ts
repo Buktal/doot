@@ -153,6 +153,13 @@ describe("CommandFailure single-point decoder and type guards", () => {
       "worktree_locked",
       "worktree_has_submodules",
       "worktree_removal_failed",
+      "checkpoint_not_found",
+      "checkpoint_unavailable",
+      "checkpoint_selection_empty",
+      "checkpoint_conflict_confirmation_required",
+      "checkpoint_restore_blocked",
+      "checkpoint_restore_failed",
+      "checkpoint_interrupted_restore_missing",
     ] as const;
 
     for (const code of localizedCodes) {

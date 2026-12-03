@@ -6,12 +6,7 @@
 import { WorkerPoolContext } from "@pierre/diffs/react";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
-import {
-  type ReactNode,
-  useEffect,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 import { readDocumentThemeMode } from "@/lib/theme";
 import {
   CODE_VIEW_TOKENIZE_MAX_LINE_LENGTH,
@@ -20,6 +15,9 @@ import {
   resolveCodeViewThemeName,
   resolveDiffWorkerPoolSize,
 } from "./codeViewModel";
+import { useDiffWorkerPoolReady } from "./useDiffWorkerPoolReady";
+
+export { useDiffWorkerPoolReady };
 
 interface SharedWorkerPoolEntry {
   readonly pool: WorkerPoolManager;
@@ -134,33 +132,6 @@ export function useDiffWorkerPool(): WorkerPoolManager | undefined {
     getSharedWorkerPoolSnapshot,
     () => undefined,
   );
-}
-
-// Tracks asynchronous startup readiness of a `WorkerPoolManager` without blocking non-worker fallback.
-export function useDiffWorkerPoolReady(
-  workerPool: WorkerPoolManager | undefined,
-): boolean {
-  const [readyPool, setReadyPool] = useState<WorkerPoolManager>();
-  const ready = workerPool
-    ? readyPool === workerPool ||
-      workerPool.isInitialized() ||
-      !workerPool.isWorkingPool()
-    : true;
-
-  useEffect(() => {
-    if (ready || !workerPool) return;
-    let mounted = true;
-    // Marks the worker pool ready once initialization settles if the component is still mounted.
-    const finish = () => {
-      if (mounted) setReadyPool(workerPool);
-    };
-    void workerPool.initialize().then(finish, finish);
-    return () => {
-      mounted = false;
-    };
-  }, [ready, workerPool]);
-
-  return ready;
 }
 
 // Provides the shared ref-counted `@pierre/diffs` `WorkerPoolContext` to descendant `<CodeView>` instances.
