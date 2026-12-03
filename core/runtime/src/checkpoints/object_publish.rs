@@ -139,28 +139,33 @@ pub(crate) fn write_tree(
     Ok(tree_oid)
 }
 
-/// Creates a checkpoint commit pointing to `tree_oid` (parented by `head_oid` when present).
-#[allow(clippy::too_many_arguments)]
+/// Input parameters for creating a checkpoint commit from a written tree object.
+pub(crate) struct CommitTreeInput<'a> {
+    pub cwd: &'a Path,
+    pub tree_oid: &'a str,
+    pub head_oid: Option<&'a str>,
+    pub checkpoint_ref: &'a str,
+    pub head_mark: Option<&'a str>,
+    pub commit_env: &'a [(&'a str, &'a str)],
+    pub timeout: Duration,
+}
+
+/// Creates a checkpoint commit pointing to `input.tree_oid` (parented by `input.head_oid` when present).
 pub(crate) fn commit_tree(
     runner: &CheckpointGitRunner<'_>,
-    cwd: &Path,
-    tree_oid: &str,
-    head_oid: Option<&str>,
-    checkpoint_ref: &str,
-    head_mark: Option<&str>,
-    commit_env: &[(&str, &str)],
-    timeout: Duration,
+    input: &CommitTreeInput<'_>,
 ) -> Result<String, RuntimeError> {
-    let message = match head_mark {
-        Some(mark) => {
-            format!("pamu checkpoint ref={checkpoint_ref}\n\n{HEAD_MARK_TRAILER}: {mark}")
-        }
-        None => format!("pamu checkpoint ref={checkpoint_ref}"),
+    let message = match input.head_mark {
+        Some(mark) => format!(
+            "pamu checkpoint ref={}\n\n{HEAD_MARK_TRAILER}: {mark}",
+            input.checkpoint_ref
+        ),
+        None => format!("pamu checkpoint ref={}", input.checkpoint_ref),
     };
     let mut args: Vec<&str> = durable_write_args().to_vec();
     args.push("commit-tree");
-    args.push(tree_oid);
-    if let Some(head) = head_oid {
+    args.push(input.tree_oid);
+    if let Some(head) = input.head_oid {
         args.push("-p");
         args.push(head);
     }
@@ -168,11 +173,11 @@ pub(crate) fn commit_tree(
     args.push(&message);
 
     let out = runner.run(CheckpointGitCall {
-        cwd,
+        cwd: input.cwd,
         args: &args,
         stdin: None,
-        extra_env: commit_env,
-        timeout,
+        extra_env: input.commit_env,
+        timeout: input.timeout,
         max_stdout_bytes: 4_096,
     })?;
     if !out.succeeded() {

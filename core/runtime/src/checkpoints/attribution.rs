@@ -25,6 +25,16 @@ use super::{
 /// Zero OID emitted by `git diff --raw` when a path is absent on one side of the comparison.
 const ZERO_OID_PREFIX: &str = "0000000000000000000000000000000000000000";
 
+/// Inputs describing the `before..after` checkpoint commits and optional `HEAD` metadata for attribution.
+pub(crate) struct TurnChangesInput<'a> {
+    pub cwd: &'a Path,
+    pub before_commit: &'a str,
+    pub after_commit: &'a str,
+    pub before_head: Option<&'a str>,
+    pub after_head: Option<&'a str>,
+    pub before_captured_at_secs: Option<i64>,
+}
+
 /// Computed attribution summary for one turn between its `before` and `after` snapshots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComputedTurnChanges {
@@ -98,50 +108,38 @@ fn run_turn_diff_summary(
     Ok(out.stdout_lossy())
 }
 
-/// Computes attributed per-file changes and aggregate totals between `before_commit` and `after_commit`.
-/// When `HEAD` moved during the turn, applies `HEAD` reflog attribution filtering to exclude upstream imports.
-pub(crate) fn compute_turn_changes(
+/// Computes the complete unbounded list of attributed `CheckpointFileSummary` entries between
+/// `before_commit` and `after_commit`, preserving `old_path`, `kind`, and line stats past the 500-item DB cap.
+pub(crate) fn compute_unbounded_turn_files(
     cli: &GitCli,
-    cwd: &Path,
-    before_commit: &str,
-    after_commit: &str,
-    before_head: Option<&str>,
-    after_head: Option<&str>,
-    before_captured_at_secs: Option<i64>,
-) -> Result<ComputedTurnChanges, RuntimeError> {
+    input: &TurnChangesInput<'_>,
+) -> Result<Vec<CheckpointFileSummary>, RuntimeError> {
     let runner = CheckpointGitRunner::new(cli);
     let timeout = Duration::from_millis(CHECKPOINT_GIT_OP_TIMEOUT_MS);
     let raw_text = run_turn_diff_summary(
         &runner,
-        cwd,
+        input.cwd,
         &["--raw", "--no-abbrev"],
-        before_commit,
-        after_commit,
+        input.before_commit,
+        input.after_commit,
         timeout,
     )?;
     let numstat_text = run_turn_diff_summary(
         &runner,
-        cwd,
+        input.cwd,
         &["--numstat"],
-        before_commit,
-        after_commit,
+        input.before_commit,
+        input.after_commit,
         timeout,
     )?;
 
     let raw_entries = parse_raw_diff_entries(&raw_text);
     let numstats = parse_numstat_entries(&numstat_text);
 
-    let authored = match (before_head, after_head) {
-        (Some(start_head), Some(end_head)) if start_head != end_head => list_authored_paths(
-            &runner,
-            cwd,
-            before_commit,
-            after_commit,
-            start_head,
-            end_head,
-            before_captured_at_secs,
-            timeout,
-        ),
+    let authored = match (input.before_head, input.after_head) {
+        (Some(start_head), Some(end_head)) if start_head != end_head => {
+            list_authored_paths(&runner, input, start_head, end_head, timeout)
+        }
         _ => None,
     };
 
@@ -169,7 +167,16 @@ pub(crate) fn compute_turn_changes(
             after_blob: entry.after_blob,
         });
     }
+    Ok(all_files)
+}
 
+/// Computes attributed per-file changes (truncated to `MAX_CHECKPOINT_FILES_SUMMARY` for DB persistence)
+/// alongside complete aggregate totals between `before_commit` and `after_commit`.
+pub(crate) fn compute_turn_changes(
+    cli: &GitCli,
+    input: &TurnChangesInput<'_>,
+) -> Result<ComputedTurnChanges, RuntimeError> {
+    let mut all_files = compute_unbounded_turn_files(cli, input)?;
     let total_files = all_files.len() as u32;
     let total_additions = all_files
         .iter()
@@ -312,18 +319,14 @@ fn parse_numstat_entries(raw: &str) -> HashMap<String, NumstatCounts> {
 
 /// Computes the set of repo-relative paths authored locally during a turn where `HEAD` moved
 /// (mirroring T3Code's `listAuthoredPaths`), returning `None` if reflogs are unreadable.
-#[allow(clippy::too_many_arguments)]
 fn list_authored_paths(
     runner: &CheckpointGitRunner<'_>,
-    cwd: &Path,
-    before_commit: &str,
-    after_commit: &str,
+    input: &TurnChangesInput<'_>,
     start_head: &str,
     end_head: &str,
-    before_captured_at_secs: Option<i64>,
     timeout: Duration,
 ) -> Option<HashSet<String>> {
-    let reflog_entries = read_head_reflog_entries(runner, cwd, timeout)?;
+    let reflog_entries = read_head_reflog_entries(runner, input.cwd, timeout)?;
     // Locate the reflog trail connecting `end_head` back to `start_head`; fall back if unavailable.
     let start_idx = reflog_entries
         .iter()
@@ -333,16 +336,16 @@ fn list_authored_paths(
     // Working-tree edits relative to `HEAD` at turn start and turn end are always local work.
     authored.extend(list_diff_paths(
         runner,
-        cwd,
+        input.cwd,
         start_head,
-        before_commit,
+        input.before_commit,
         timeout,
     ));
     authored.extend(list_diff_paths(
         runner,
-        cwd,
+        input.cwd,
         end_head,
-        after_commit,
+        input.after_commit,
         timeout,
     ));
 
@@ -356,8 +359,16 @@ fn list_authored_paths(
         }
     }
 
-    let imported_commits = if saw_ref_move && let Some(captured_at) = before_captured_at_secs {
-        list_fetched_remote_commits(runner, cwd, start_head, end_head, captured_at, timeout)
+    let imported_commits = if saw_ref_move && let Some(captured_at) = input.before_captured_at_secs
+    {
+        list_fetched_remote_commits(
+            runner,
+            input.cwd,
+            start_head,
+            end_head,
+            captured_at,
+            timeout,
+        )
     } else {
         HashSet::new()
     };
@@ -370,7 +381,7 @@ fn list_authored_paths(
     if !own_commits.is_empty() {
         authored.extend(list_commit_authored_paths(
             runner,
-            cwd,
+            input.cwd,
             &own_commits,
             timeout,
         ));

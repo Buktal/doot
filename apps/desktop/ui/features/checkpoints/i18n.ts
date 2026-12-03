@@ -30,6 +30,10 @@ export const checkpointsLocale = defineLocaleBundle({
         "仅展示前 {{shown}} 个文件（本轮共更改 {{total}} 个文件）；恢复操作仍覆盖完整检查点。",
       skippedTimeoutDetail:
         "本轮执行前基线捕获超过 5 秒上限，已自动跳过检查点以保持启动流畅。",
+      skippedTimeoutBackoffDetail:
+        "同一执行根目录连续基线捕获超时，已短暂跳过本次检查点基线。",
+      captureInterruptedDetail:
+        "Pamu 重启前本轮检查点捕获未完成，无法执行文件恢复。",
       captureErrorDetail: "捕获本轮工作区检查点时发生错误，无法执行文件恢复。",
       noFilesDetail: "该检查点没有可展示的文件明细。",
       reviewPrunedTooltip: "该检查点已超过保留上限并被清理，无法查看差异。",
@@ -173,6 +177,10 @@ export const checkpointsLocale = defineLocaleBundle({
         "Showing the first {{shown}} of {{total}} changed files; restore still covers the full checkpoint.",
       skippedTimeoutDetail:
         "Baseline capture exceeded the 5-second budget before this turn started, so checkpoint capture was skipped to avoid blocking execution.",
+      skippedTimeoutBackoffDetail:
+        "Consecutive baseline captures timed out for this execution root, so checkpoint capture was temporarily skipped.",
+      captureInterruptedDetail:
+        "Checkpoint capture did not complete before Pamu restarted, so file restore is unavailable.",
       captureErrorDetail:
         "An error occurred while capturing this turn's workspace checkpoint, so file restore is unavailable.",
       noFilesDetail:

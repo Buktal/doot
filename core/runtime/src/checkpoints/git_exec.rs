@@ -31,6 +31,30 @@ const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 /// Polling cadence when enforcing wall-clock timeouts on blocking `git` subprocesses.
 const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(15);
 
+/// Maximum literal pathspec character budget per `git` invocation (safe below Windows 32,767 char limit).
+pub(super) const MAX_PATHSPEC_CHARS: usize = 24_000;
+
+/// Batches literal paths under a per-invocation character ceiling.
+pub(super) fn batch_literal_paths(paths: &[String], max_chars: usize) -> Vec<Vec<String>> {
+    let mut batches = Vec::new();
+    let mut current = Vec::new();
+    let mut used = 0usize;
+    for path in paths {
+        let cost = path.len() + 16;
+        if !current.is_empty() && used + cost > max_chars {
+            batches.push(current);
+            current = Vec::new();
+            used = 0;
+        }
+        current.push(path.clone());
+        used += cost;
+    }
+    if !current.is_empty() {
+        batches.push(current);
+    }
+    batches
+}
+
 /// Raw outcome of one bounded checkpoint Git subprocess execution.
 #[derive(Clone, Debug)]
 pub(crate) struct CheckpointGitOutput {
@@ -134,7 +158,7 @@ impl<'a> CheckpointGitRunner<'a> {
 
         let (exit_code, timed_out) = wait_result?;
         if timed_out {
-            return Err(RuntimeError::Checkpoint(CheckpointError::RestoreFailed(
+            return Err(RuntimeError::Checkpoint(CheckpointError::Timeout(
                 "checkpoint git subprocess timed out".into(),
             )));
         }

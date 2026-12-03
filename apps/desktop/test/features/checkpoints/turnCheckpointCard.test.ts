@@ -459,4 +459,58 @@ describe("TurnCheckpointCard", () => {
     expect(readyRowHtml).toContain("3 个文件已更改");
     expect(readyRowHtml).toContain('data-disabled-reason="write_lease_busy"');
   });
+
+  test("renders localized en-US detail copy by errorCode and status with zero Chinese leakage", async () => {
+    const cases: Array<Partial<TurnCheckpointSummary>> = [
+      {
+        status: "skipped_timeout",
+        errorCode: "checkpoint_baseline_timeout",
+        errorMessage:
+          "Pre-turn baseline capture timed out; checkpoint skipped for this turn.",
+      },
+      {
+        status: "skipped_timeout",
+        errorCode: "checkpoint_baseline_timeout_backoff",
+        errorMessage:
+          "Consecutive baseline captures timed out for this execution root; checkpoint skipped temporarily.",
+      },
+      {
+        status: "error",
+        errorCode: "checkpoint_capture_interrupted",
+        errorMessage:
+          "Checkpoint capture did not complete before Pamu restarted.",
+      },
+      {
+        status: "error",
+        errorCode: "git_unavailable",
+        errorMessage: "本机 git CLI 不可用",
+      },
+      {
+        status: "error",
+        errorCode: "git_command_failed",
+        errorMessage: "Git 操作失败",
+      },
+    ];
+
+    for (const override of cases) {
+      const html = await renderInLocale(
+        "en-US",
+        createElement(TurnCheckpointCard, {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          turnStatus: "completed",
+          checkpoint: makeCheckpoint({
+            files: [],
+            totalFiles: 0,
+            totalAdditions: 0,
+            totalDeletions: 0,
+            ...override,
+          }),
+          defaultOpen: true,
+        }),
+      );
+      expect(html).toContain('data-testid="turn-checkpoint-empty-detail"');
+      expect(html).not.toMatch(/[\u4e00-\u9fff]/);
+    }
+  });
 });

@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import { threadProjectionStore } from "@/agent/projection";
 import { requestAppExit, subscribeMenuActions } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
-import { checkpointRestoreDialogStore } from "@/features/checkpoints/checkpointRestoreDialogStore";
+import { checkpointRestoreDialogStore } from "@/features/checkpoints";
 import { gitWorkflowStore } from "@/features/git";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage";
 import {

@@ -4,47 +4,31 @@
  * handles loading, retryable errors, binary notices, 8 MiB truncation warnings, and unified/split toggling.
  */
 import type {
-  CheckpointDiffRequest,
   CheckpointDiffResult,
   CheckpointFileSummary,
 } from "@pamu/contracts";
-import {
-  AlertCircle,
-  AlertTriangle,
-  Columns2,
-  RefreshCw,
-  Rows2,
-  WrapText,
-} from "lucide-react";
+import { Columns2, Rows2, WrapText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getCheckpointDiff } from "@/agent/client";
 import { Button } from "@/components/Button";
-import { CodeView } from "@/components/code-view/CodeView";
-import { EmptyState } from "@/components/EmptyState";
 import { WorkspaceFileIcon } from "@/components/file-icon";
 import {
   AppDialogContent,
   AppDialogDescription,
   AppDialogTitle,
 } from "@/components/Overlays";
-import { StatusAlert } from "@/components/StatusAlert";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Dialog, DialogHeader } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { extractErrorMessage } from "@/i18n";
-import { formatByteSize } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { CheckpointDiffContent } from "./CheckpointDiffContent";
 import {
   classifyCheckpointDiff,
   getCheckpointFileKindBadge,
   splitCheckpointPath,
 } from "./checkpointModel";
-
-export type CheckpointDiffFetcher = (
-  request: CheckpointDiffRequest,
-) => Promise<CheckpointDiffResult>;
 
 export interface CheckpointDiffDialogBodyProps {
   file: CheckpointFileSummary;
@@ -65,31 +49,21 @@ export interface CheckpointDiffDialogProps {
   turnId: string;
   file: CheckpointFileSummary | null;
   onOpenChange: (open: boolean) => void;
-  /** Optional injectable diff fetcher for isolated component tests (defaults to `getCheckpointDiff`). */
-  fetchDiff?: CheckpointDiffFetcher;
 }
 
 // Fetches one file's bounded `before -> after` turn checkpoint diff via the runtime transport seam.
-export function fetchTurnCheckpointDiff(
-  params: { threadId: string; turnId: string; path: string },
-  fetcher: CheckpointDiffFetcher = getCheckpointDiff,
-): Promise<CheckpointDiffResult> {
-  return fetcher({
+export function fetchTurnCheckpointDiff(params: {
+  threadId: string;
+  turnId: string;
+  path: string;
+}): Promise<CheckpointDiffResult> {
+  return getCheckpointDiff({
     threadId: params.threadId,
     turnId: params.turnId,
     mode: "turn",
     scope: "turn",
     path: params.path,
   });
-}
-
-// Formats a byte count using binary IEC units (`B`, `KiB`, `MiB`) with clean integer MiB labels when exact.
-function formatDiffByteSize(bytes: number): string {
-  const mib = 1024 * 1024;
-  if (bytes >= mib && bytes % mib === 0) {
-    return `${bytes / mib} MiB`;
-  }
-  return formatByteSize(bytes, { maxUnit: "M" });
 }
 
 // Renders the toolbar controls for switching unified/split diff layout and line wrapping.
@@ -172,182 +146,6 @@ function CheckpointDiffToolbar({
         </Button>
       )}
     </div>
-  );
-}
-
-// Renders the binary-file notice inside the checkpoint diff dialog when text diffing is unsupported.
-function CheckpointDiffBinaryView({ fileName }: { fileName: string }) {
-  const { t } = useTranslation();
-  return (
-    <div
-      data-testid="checkpoint-diff-binary"
-      className="flex min-h-56 flex-1 items-center justify-center p-6"
-    >
-      <EmptyState
-        compact
-        icon={
-          <WorkspaceFileIcon name={fileName} kind="file" className="size-5" />
-        }
-        title={t("checkpoints.diffBinaryTitle")}
-        description={t("checkpoints.diffBinaryDescription", { name: fileName })}
-        className="w-full max-w-md flex-none rounded-xl border border-border-subtle bg-panel p-6"
-      />
-    </div>
-  );
-}
-
-// Renders the 8 MiB truncation warning banner and safe monospace preview for oversized diffs.
-function CheckpointDiffTruncatedView({
-  previewText,
-  totalBytes,
-  limitBytes,
-  wrapLines,
-}: {
-  previewText: string;
-  totalBytes: number;
-  limitBytes: number;
-  wrapLines: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      data-testid="checkpoint-diff-truncated"
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-    >
-      <div className="shrink-0 border-b border-border-subtle p-3">
-        <StatusAlert
-          tone="warning"
-          icon={<AlertTriangle />}
-          title={t("checkpoints.diffTruncatedTitle")}
-          description={t("checkpoints.diffTruncatedDescription", {
-            size: formatDiffByteSize(totalBytes),
-            limit: formatDiffByteSize(limitBytes),
-          })}
-        />
-      </div>
-      <div className="pamu-code-body min-h-0 flex-1 overflow-auto bg-background px-3.5 py-2.5 font-mono text-foreground">
-        <pre
-          data-testid="checkpoint-diff-truncated-preview"
-          className={cn(
-            "m-0 font-mono",
-            wrapLines ? "whitespace-pre-wrap break-words" : "whitespace-pre",
-          )}
-        >
-          {previewText}
-        </pre>
-      </div>
-    </div>
-  );
-}
-
-// Renders the classified diff content area (loading, error, binary, truncated, empty, or `<CodeView>`).
-function CheckpointDiffContentArea({
-  fileName,
-  diff,
-  file,
-  loading,
-  error,
-  diffStyle,
-  wrapLines,
-  onRetry,
-}: {
-  fileName: string;
-  file: CheckpointFileSummary;
-  diff: CheckpointDiffResult | null;
-  loading: boolean;
-  error: string | null;
-  diffStyle: "unified" | "split";
-  wrapLines: boolean;
-  onRetry: () => void;
-}) {
-  const { t } = useTranslation();
-  const classified = useMemo(
-    () => (diff ? classifyCheckpointDiff(diff, file) : null),
-    [diff, file],
-  );
-
-  if (loading) {
-    return (
-      <div
-        data-testid="checkpoint-diff-loading"
-        className="flex min-h-56 flex-1 items-center justify-center gap-2 text-ui-sm text-muted-foreground"
-      >
-        <Spinner className="size-4" />
-        <span>{t("checkpoints.diffLoading")}</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <EmptyState
-        compact
-        data-testid="checkpoint-diff-error"
-        icon={<AlertCircle className="size-4 text-destructive" />}
-        title={t("checkpoints.diffErrorTitle")}
-        description={error}
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="checkpoint-diff-retry"
-            onClick={onRetry}
-          >
-            <RefreshCw />
-            <span>{t("checkpoints.diffRetry")}</span>
-          </Button>
-        }
-        className="min-h-56 flex-1"
-      />
-    );
-  }
-
-  if (!classified) return null;
-  if (classified.kind === "binary") {
-    return <CheckpointDiffBinaryView fileName={fileName} />;
-  }
-  if (classified.kind === "truncated") {
-    return (
-      <CheckpointDiffTruncatedView
-        previewText={classified.previewText}
-        totalBytes={classified.totalBytes}
-        limitBytes={classified.limitBytes}
-        wrapLines={wrapLines}
-      />
-    );
-  }
-  if (classified.kind === "empty") {
-    return (
-      <EmptyState
-        compact
-        data-testid="checkpoint-diff-empty"
-        title={t("checkpoints.diffEmptyTitle")}
-        description={t("checkpoints.diffEmptyDescription")}
-        className="min-h-56 flex-1"
-      />
-    );
-  }
-  if (classified.kind === "raw_fallback") {
-    return (
-      <CodeView
-        type="diff"
-        patch={classified.text}
-        wrapLines={wrapLines}
-        showFileHeader={false}
-      />
-    );
-  }
-
-  return (
-    <CodeView
-      type="diff"
-      fileDiffs={classified.fileDiffs}
-      patch={classified.rawPatch}
-      diffStyle={diffStyle}
-      wrapLines={wrapLines}
-      showFileHeader={false}
-    />
   );
 }
 
@@ -476,7 +274,7 @@ export function CheckpointDiffDialogBody({
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <CheckpointDiffContentArea
+        <CheckpointDiffContent
           fileName={fileName}
           file={file}
           diff={diff}
@@ -484,6 +282,8 @@ export function CheckpointDiffDialogBody({
           error={error}
           diffStyle={diffStyle}
           wrapLines={wrapLines}
+          variant="dialog"
+          testIdPrefix="checkpoint-diff"
           onRetry={onRetry}
         />
       </div>
@@ -504,7 +304,6 @@ export function CheckpointDiffDialog({
   turnId,
   file,
   onOpenChange,
-  fetchDiff = getCheckpointDiff,
 }: CheckpointDiffDialogProps) {
   const { t } = useTranslation();
   const [diff, setDiff] = useState<CheckpointDiffResult | null>(null);
@@ -541,10 +340,7 @@ export function CheckpointDiffDialog({
     setError(null);
     setDiff(null);
 
-    void fetchTurnCheckpointDiff(
-      { threadId, turnId, path: filePath },
-      fetchDiff,
-    ).then(
+    void fetchTurnCheckpointDiff({ threadId, turnId, path: filePath }).then(
       (result) => {
         if (requestIdRef.current !== activeRequestId) return;
         setDiff(result);
@@ -556,7 +352,7 @@ export function CheckpointDiffDialog({
         setLoading(false);
       },
     );
-  }, [fetchDiff, filePath, isBinary, open, threadId, turnId]);
+  }, [filePath, isBinary, open, threadId, turnId]);
 
   useEffect(() => {
     loadDiff();

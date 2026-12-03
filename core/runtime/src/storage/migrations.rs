@@ -381,7 +381,7 @@ pub(super) fn reconcile_unfinished_checkpoints(
         "UPDATE turn_checkpoints
          SET status = 'error',
              error_code = COALESCE(error_code, 'checkpoint_capture_interrupted'),
-             error_message = COALESCE(error_message, 'Pamu 重启前检查点捕获未完成'),
+             error_message = COALESCE(error_message, 'Checkpoint capture did not complete before Pamu restarted.'),
              updated_at = ?
          WHERE status = 'capturing'",
         params![now_ms],
@@ -390,7 +390,7 @@ pub(super) fn reconcile_unfinished_checkpoints(
         "UPDATE checkpoint_restore_txs
          SET status = 'interrupted',
              error_code = COALESCE(error_code, 'checkpoint_restore_interrupted'),
-             error_message = COALESCE(error_message, 'Pamu 重启前检查点恢复被中断'),
+             error_message = COALESCE(error_message, 'Checkpoint restore was interrupted before Pamu restarted.'),
              finished_at = COALESCE(finished_at, ?)
          WHERE status = 'applying'",
         params![now_ms],

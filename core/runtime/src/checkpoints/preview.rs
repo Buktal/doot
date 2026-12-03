@@ -19,8 +19,9 @@ use crate::{
 
 use super::{
     classify::{
-        PlannedRestoreEntry, classify_scope_entries, collect_full_turn_paths,
-        is_safe_repo_relative_path, normalize_rel_path,
+        PlannedRestoreEntry, aggregate_scope_file_specs, classify_scope_entries,
+        collect_full_turn_paths, collect_missing_commits, is_safe_repo_relative_path,
+        load_complete_checkpoint_files, normalize_rel_path,
     },
     diff_ops::{BoundedDiffOutput, compute_restore_preview_diff, compute_turn_diff},
     service::CheckpointService,
@@ -41,6 +42,7 @@ pub(super) struct ComputedRestorePlan {
     pub included_checkpoints: Vec<StoredTurnCheckpoint>,
     pub included_turn_ids: Vec<Uuid>,
     pub entries: Vec<PlannedRestoreEntry>,
+    pub turn_file_paths: HashMap<Uuid, Vec<String>>,
     pub checkpoint_ref_missing: bool,
 }
 
@@ -141,13 +143,22 @@ impl CheckpointService {
         }
 
         let max_bytes = self.inner.policy.diff_max_bytes;
+        let scope = request.scope.unwrap_or(CheckpointRestoreScope::Turn);
         let output = match request.mode {
+            CheckpointDiffMode::Turn if scope == CheckpointRestoreScope::Cumulative => {
+                self.compute_cumulative_turn_diff(
+                    request.thread_id,
+                    &target,
+                    requested_path.as_deref(),
+                    max_bytes,
+                )
+                .await?
+            }
             CheckpointDiffMode::Turn => {
                 self.compute_turn_diff_for_checkpoint(&target, requested_path.as_deref(), max_bytes)
                     .await?
             }
             CheckpointDiffMode::RestorePreview => {
-                let scope = request.scope.unwrap_or(CheckpointRestoreScope::Turn);
                 self.compute_restore_preview_diff_for_scope(
                     request.thread_id,
                     request.turn_id,
@@ -196,10 +207,11 @@ impl CheckpointService {
         self.run_blocking("checkpoint turn diff failed", move || {
             let paths: Vec<String> = if let Some(single) = req_path {
                 let mut list = vec![single.clone()];
-                if let Some(renamed) = target_clone
-                    .files
+                let complete_files =
+                    load_complete_checkpoint_files(&cli, &repo_root, &target_clone)?;
+                if let Some(renamed) = complete_files
                     .iter()
-                    .find(|f| f.path == single)
+                    .find(|f| normalize_rel_path(&f.path) == single)
                     .and_then(|f| f.old_path.clone())
                 {
                     list.push(renamed);
@@ -216,6 +228,66 @@ impl CheckpointService {
                 Some(&paths),
                 max_bytes,
             )
+        })
+        .await
+    }
+
+    /// Computes a bounded cumulative `earliest before .. latest after` turn diff across all
+    /// checkpoints in the cumulative window starting at `target`.
+    async fn compute_cumulative_turn_diff(
+        &self,
+        thread_id: Uuid,
+        target: &StoredTurnCheckpoint,
+        requested_path: Option<&str>,
+        max_bytes: usize,
+    ) -> Result<BoundedDiffOutput, RuntimeError> {
+        let Some(repo_root_str) = target.repo_root.as_deref() else {
+            return Err(RuntimeError::Checkpoint(CheckpointError::Unavailable));
+        };
+        let repo_root = PathBuf::from(repo_root_str);
+        if !repo_root.is_dir() {
+            return Err(RuntimeError::Checkpoint(CheckpointError::Unavailable));
+        }
+        let included = self
+            .resolve_scope_checkpoints(thread_id, target, CheckpointRestoreScope::Cumulative)
+            .await?;
+        let cli = Arc::clone(&self.inner.cli);
+        let timeout = self.inner.policy.git_op_timeout;
+        let req_path = requested_path.map(str::to_string);
+
+        self.run_blocking("checkpoint cumulative turn diff failed", move || {
+            let missing = collect_missing_commits(&cli, &repo_root, &included, timeout)?;
+            if !missing.is_empty()
+                || included
+                    .first()
+                    .is_none_or(|c| c.before_commit.is_none() || c.after_commit.is_none())
+            {
+                return Err(RuntimeError::Checkpoint(CheckpointError::Unavailable));
+            }
+            let aggregated = aggregate_scope_file_specs(&cli, &repo_root, &included)?;
+            let mut pair_order: Vec<(String, String)> = Vec::new();
+            let mut paths_by_pair: HashMap<(String, String), Vec<String>> = HashMap::new();
+            for spec in aggregated.specs {
+                if let Some(ref wanted) = req_path
+                    && spec.path != *wanted
+                    && spec.old_path.as_deref() != Some(wanted.as_str())
+                {
+                    continue;
+                }
+                let pair = (spec.target_before_commit, spec.expected_after_commit);
+                let group = paths_by_pair.entry(pair.clone()).or_insert_with(|| {
+                    pair_order.push(pair);
+                    Vec::new()
+                });
+                group.push(spec.path);
+                if let Some(old_p) = spec.old_path {
+                    group.push(old_p);
+                }
+            }
+            combine_bounded_diff_segments(max_bytes, pair_order, |pair, remaining| {
+                let paths = paths_by_pair.get(&pair).map(Vec::as_slice).unwrap_or(&[]);
+                compute_turn_diff(&cli, &repo_root, &pair.0, &pair.1, Some(paths), remaining)
+            })
         })
         .await
     }
@@ -303,6 +375,7 @@ impl CheckpointService {
                 included_checkpoints,
                 included_turn_ids,
                 entries: Vec::new(),
+                turn_file_paths: HashMap::new(),
                 checkpoint_ref_missing: true,
             });
         };
@@ -315,6 +388,7 @@ impl CheckpointService {
                 included_checkpoints,
                 included_turn_ids,
                 entries: Vec::new(),
+                turn_file_paths: HashMap::new(),
                 checkpoint_ref_missing: true,
             });
         }
@@ -326,7 +400,7 @@ impl CheckpointService {
         let checkpoints_clone = included_checkpoints.clone();
         let repo_clone = repo_root.clone();
 
-        let (entries, checkpoint_ref_missing) = self
+        let classified = self
             .run_blocking("checkpoint preview classification failed", move || {
                 classify_scope_entries(
                     &cli,
@@ -345,8 +419,9 @@ impl CheckpointService {
             target_status,
             included_checkpoints,
             included_turn_ids,
-            entries,
-            checkpoint_ref_missing,
+            entries: classified.entries,
+            turn_file_paths: classified.turn_file_paths,
+            checkpoint_ref_missing: classified.any_ref_missing,
         })
     }
 
@@ -463,16 +538,39 @@ fn combine_restore_preview_diffs(
     paths_by_commit: &HashMap<String, Vec<String>>,
     max_bytes: usize,
 ) -> Result<BoundedDiffOutput, RuntimeError> {
+    combine_bounded_diff_segments(
+        max_bytes,
+        commit_order.iter(),
+        |before_commit, remaining| {
+            let Some(paths) = paths_by_commit.get(before_commit) else {
+                return Ok(BoundedDiffOutput {
+                    diff: String::new(),
+                    truncated: false,
+                    total_bytes: 0,
+                });
+            };
+            compute_restore_preview_diff(cli, repo_root, before_commit, paths, remaining)
+        },
+    )
+}
+
+/// Concatenates ordered bounded diff segments while enforcing `max_bytes` and `\n\n[truncated]`.
+fn combine_bounded_diff_segments<I, K, F>(
+    max_bytes: usize,
+    keys: I,
+    mut compute_segment: F,
+) -> Result<BoundedDiffOutput, RuntimeError>
+where
+    I: IntoIterator<Item = K>,
+    F: FnMut(K, usize) -> Result<BoundedDiffOutput, RuntimeError>,
+{
     let mut combined = String::new();
     let mut total_bytes: u64 = 0;
     let mut truncated = false;
 
-    for before_commit in commit_order {
-        let Some(paths) = paths_by_commit.get(before_commit) else {
-            continue;
-        };
+    for key in keys {
         let remaining = max_bytes.saturating_sub(combined.len());
-        let out = compute_restore_preview_diff(cli, repo_root, before_commit, paths, remaining)?;
+        let out = compute_segment(key, remaining)?;
         total_bytes = total_bytes.saturating_add(out.total_bytes);
         if out.truncated || combined.len().saturating_add(out.diff.len()) > max_bytes {
             let marker = CHECKPOINT_DIFF_TRUNCATED_MARKER;

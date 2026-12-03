@@ -248,6 +248,22 @@ pub enum CheckpointRestoreFileClassification {
     Unavailable,
 }
 
+/// Structured reason explaining why a previewed checkpoint file has a conflict or is unavailable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export_to = CONTRACTS_FILE)]
+pub enum CheckpointRestoreFileReason {
+    ModifiedOnDisk,
+    DeletedOnDisk,
+    RecreatedOnDisk,
+    UnsavedInEditor,
+    InvalidPath,
+    CheckpointRefMissing,
+    SubmoduleUnsupported,
+    UnreadableDiskEntry,
+    TypeIncompatible,
+}
+
 /// Structured reason explaining why a checkpoint restore preview cannot be applied right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -316,7 +332,7 @@ pub struct CheckpointRestorePreviewFile {
     pub additions: u32,
     pub deletions: u32,
     pub is_binary: bool,
-    pub reason: Option<String>,
+    pub reason: Option<CheckpointRestoreFileReason>,
     pub source_turn_id: Uuid,
 }
 

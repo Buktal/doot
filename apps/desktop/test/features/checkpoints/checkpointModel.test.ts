@@ -11,9 +11,9 @@ import {
   type TurnCheckpointSummary,
   type TurnStatus,
 } from "@pamu/contracts";
+import { createCheckpointRestoreDialogStore } from "@/features/checkpoints";
 import {
   classifyCheckpointDiff,
-  createCheckpointRestoreDialogStore,
   getCheckpointFileKindBadge,
   isCheckpointCardVisible,
   resolveCheckpointRestoreAvailability,

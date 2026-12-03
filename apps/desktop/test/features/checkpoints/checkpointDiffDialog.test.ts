@@ -22,6 +22,10 @@ import {
   fetchTurnCheckpointDiff,
 } from "@/features/checkpoints";
 import i18n from "@/i18n";
+import {
+  installTestTransports,
+  resetTestTransports,
+} from "../../support/transportHarness";
 
 const NOOP = () => {};
 
@@ -85,6 +89,7 @@ async function renderDialogBody(
 }
 
 afterEach(async () => {
+  resetTestTransports();
   await i18n.changeLanguage("zh-CN");
 });
 
@@ -101,28 +106,34 @@ describe("CheckpointDiffDialogBody and fetchTurnCheckpointDiff", () => {
       totalBytes: SAMPLE_PATCH.length,
     };
 
-    const result = await fetchTurnCheckpointDiff(
-      {
+    const restoreTransport = installTestTransports({
+      agent: {
+        getCheckpointDiff: async (req) => {
+          calls.push(req);
+          return expected;
+        },
+      },
+    });
+    try {
+      const result = await fetchTurnCheckpointDiff({
         threadId: "thread-1",
         turnId: "turn-9",
         path: "src/features/app.ts",
-      },
-      async (req) => {
-        calls.push(req);
-        return expected;
-      },
-    );
+      });
 
-    expect(result).toEqual(expected);
-    expect(calls).toEqual([
-      {
-        threadId: "thread-1",
-        turnId: "turn-9",
-        mode: "turn",
-        scope: "turn",
-        path: "src/features/app.ts",
-      },
-    ]);
+      expect(result).toEqual(expected);
+      expect(calls).toEqual([
+        {
+          threadId: "thread-1",
+          turnId: "turn-9",
+          mode: "turn",
+          scope: "turn",
+          path: "src/features/app.ts",
+        },
+      ]);
+    } finally {
+      restoreTransport();
+    }
   });
 
   test("renders unified CodeView diff, header metadata, layout toggle, and line stats", async () => {

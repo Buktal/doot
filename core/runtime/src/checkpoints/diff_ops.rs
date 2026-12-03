@@ -12,12 +12,12 @@ use crate::{
 };
 
 use super::{
-    git_exec::{CheckpointGitCall, CheckpointGitRunner, durable_write_args},
+    git_exec::{
+        CheckpointGitCall, CheckpointGitRunner, MAX_PATHSPEC_CHARS, batch_literal_paths,
+        durable_write_args,
+    },
     types::{CHECKPOINT_DIFF_TRUNCATED_MARKER, CHECKPOINT_GIT_OP_TIMEOUT_MS},
 };
-
-/// Maximum pathspec character budget per `git diff` invocation (safe below Windows 32,767 char limit).
-const MAX_PATHSPEC_CHARS: usize = 24_000;
 
 /// Bounded unified diff output produced by `compute_turn_diff` or `compute_restore_preview_diff`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +25,46 @@ pub struct BoundedDiffOutput {
     pub diff: String,
     pub truncated: bool,
     pub total_bytes: u64,
+}
+
+/// Mutable byte buffer tracking cumulative diff payload and truncation state against `max_bytes`.
+struct BoundedDiffAccumulator {
+    bytes: Vec<u8>,
+    total_bytes: u64,
+    truncated: bool,
+    max_bytes: usize,
+}
+
+impl BoundedDiffAccumulator {
+    /// Creates an empty diff accumulator capped at `max_bytes`.
+    fn new(max_bytes: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            total_bytes: 0,
+            truncated: false,
+            max_bytes,
+        }
+    }
+
+    /// Returns the remaining byte capacity before reaching `max_bytes`.
+    fn remaining(&self) -> usize {
+        self.max_bytes.saturating_sub(self.bytes.len())
+    }
+
+    /// Appends one chunk of diff output and marks truncation if the ceiling was exceeded.
+    fn push(&mut self, chunk: &[u8], observed_bytes: u64, chunk_truncated: bool) -> bool {
+        self.total_bytes = self.total_bytes.saturating_add(observed_bytes);
+        self.bytes.extend_from_slice(chunk);
+        if chunk_truncated || self.bytes.len() > self.max_bytes {
+            self.truncated = true;
+        }
+        self.truncated
+    }
+
+    /// Finalizes accumulated diff bytes into a UTF-8-safe `BoundedDiffOutput`.
+    fn finish(self) -> BoundedDiffOutput {
+        finalize_bounded_diff(self.bytes, self.truncated, self.total_bytes, self.max_bytes)
+    }
 }
 
 /// Computes a bounded unified diff between `before_commit` and `after_commit` (optionally scoped to `paths`),
@@ -50,16 +90,17 @@ pub(crate) fn compute_turn_diff(
     let runner = CheckpointGitRunner::new(cli);
     let timeout = Duration::from_millis(CHECKPOINT_GIT_OP_TIMEOUT_MS);
     let batches: Vec<Option<Vec<String>>> = match paths {
-        Some(list) => batch_literal_paths(list).into_iter().map(Some).collect(),
+        Some(list) => batch_literal_paths(list, MAX_PATHSPEC_CHARS)
+            .into_iter()
+            .map(Some)
+            .collect(),
         None => vec![None],
     };
 
-    let mut combined = Vec::new();
-    let mut total_bytes: u64 = 0;
-    let mut truncated = false;
+    let mut acc = BoundedDiffAccumulator::new(max_bytes);
 
     for batch in batches {
-        let remaining = max_bytes.saturating_sub(combined.len());
+        let remaining = acc.remaining();
         let mut args = vec![
             "-c".to_string(),
             "diff.relative=false".to_string(),
@@ -90,20 +131,12 @@ pub(crate) fn compute_turn_diff(
             )));
         }
 
-        total_bytes = total_bytes.saturating_add(out.total_stdout_bytes);
-        combined.extend_from_slice(&out.stdout);
-        if out.truncated || combined.len() > max_bytes {
-            truncated = true;
+        if acc.push(&out.stdout, out.total_stdout_bytes, out.truncated) {
             break;
         }
     }
 
-    Ok(finalize_bounded_diff(
-        combined,
-        truncated,
-        total_bytes,
-        max_bytes,
-    ))
+    Ok(acc.finish())
 }
 
 /// Computes a bounded unified diff depicting restore impact (`current disk -> before_commit`)
@@ -137,12 +170,10 @@ pub(crate) fn compute_restore_preview_diff(
         }
     }
 
-    let mut combined = Vec::new();
-    let mut total_bytes: u64 = 0;
-    let mut truncated = false;
+    let mut acc = BoundedDiffAccumulator::new(max_bytes);
 
-    for batch in batch_literal_paths(&tracked_in_before) {
-        let remaining = max_bytes.saturating_sub(combined.len());
+    for batch in batch_literal_paths(&tracked_in_before, MAX_PATHSPEC_CHARS) {
+        let remaining = acc.remaining();
         let mut args = vec![
             "-c".to_string(),
             "diff.relative=false".to_string(),
@@ -164,34 +195,23 @@ pub(crate) fn compute_restore_preview_diff(
                 out.stderr.trim().to_string(),
             )));
         }
-        total_bytes = total_bytes.saturating_add(out.total_stdout_bytes);
-        combined.extend_from_slice(&out.stdout);
-        if out.truncated || combined.len() > max_bytes {
-            truncated = true;
+        if acc.push(&out.stdout, out.total_stdout_bytes, out.truncated) {
             break;
         }
     }
 
-    if !truncated && !created_after_before.is_empty() {
+    if !acc.truncated && !created_after_before.is_empty() {
         append_deleted_untracked_diffs(
             cli,
             &runner,
             cwd,
             &created_after_before,
-            max_bytes,
             timeout,
-            &mut combined,
-            &mut total_bytes,
-            &mut truncated,
+            &mut acc,
         )?;
     }
 
-    Ok(finalize_bounded_diff(
-        combined,
-        truncated,
-        total_bytes,
-        max_bytes,
-    ))
+    Ok(acc.finish())
 }
 
 /// Deletes every existing hidden ref in `refs` atomically via `git update-ref --no-deref -z --stdin`.
@@ -321,17 +341,13 @@ pub(crate) fn resolve_checkpoint_ref(
 }
 
 /// Appends deletion diffs (`disk -> /dev/null`) for files newly created after `before_commit`.
-#[allow(clippy::too_many_arguments)]
 fn append_deleted_untracked_diffs(
     cli: &GitCli,
     runner: &CheckpointGitRunner<'_>,
     cwd: &Path,
     paths: &[String],
-    max_bytes: usize,
     timeout: Duration,
-    combined: &mut Vec<u8>,
-    total_bytes: &mut u64,
-    truncated: &mut bool,
+    acc: &mut BoundedDiffAccumulator,
 ) -> Result<(), RuntimeError> {
     let empty_file = std::env::temp_dir().join(format!("pamu-empty-{}.tmp", Uuid::new_v4()));
     let _ = fs::write(&empty_file, b"");
@@ -346,7 +362,7 @@ fn append_deleted_untracked_diffs(
         if !disk_path.is_file() {
             continue;
         }
-        let remaining = max_bytes.saturating_sub(combined.len());
+        let remaining = acc.remaining();
         let args = vec![
             "diff".to_string(),
             "--no-index".to_string(),
@@ -365,10 +381,11 @@ fn append_deleted_untracked_diffs(
             remaining.saturating_add(1),
         )?;
         let normalized = rewrite_deleted_no_index_header(&out.stdout_lossy(), rel_path);
-        *total_bytes = total_bytes.saturating_add(normalized.len() as u64);
-        combined.extend_from_slice(normalized.as_bytes());
-        if out.truncated || combined.len() > max_bytes {
-            *truncated = true;
+        if acc.push(
+            normalized.as_bytes(),
+            normalized.len() as u64,
+            out.truncated,
+        ) {
             break;
         }
     }
@@ -450,26 +467,4 @@ fn list_tree_paths(
         .filter(|p| !p.is_empty())
         .map(ToOwned::to_owned)
         .collect())
-}
-
-/// Batches literal paths so each `git diff` command line stays under `MAX_PATHSPEC_CHARS`.
-fn batch_literal_paths(paths: &[String]) -> Vec<Vec<String>> {
-    let mut batches = Vec::new();
-    let mut current = Vec::new();
-    let mut current_chars = 0usize;
-
-    for path in paths {
-        let entry_chars = path.len() + 16;
-        if !current.is_empty() && current_chars + entry_chars > MAX_PATHSPEC_CHARS {
-            batches.push(current);
-            current = Vec::new();
-            current_chars = 0;
-        }
-        current.push(path.clone());
-        current_chars += entry_chars;
-    }
-    if !current.is_empty() {
-        batches.push(current);
-    }
-    batches
 }

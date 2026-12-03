@@ -18,11 +18,8 @@ use crate::{
 
 use super::{
     classify::{TreeEntry, is_safe_repo_relative_path, normalize_rel_path},
-    git_exec::{CheckpointGitCall, CheckpointGitRunner},
+    git_exec::{CheckpointGitCall, CheckpointGitRunner, MAX_PATHSPEC_CHARS, batch_literal_paths},
 };
-
-/// Maximum literal pathspec character budget per `git restore` or `git ls-tree` invocation.
-const MAX_PATHSPEC_CHARS: usize = 24_000;
 
 /// Returns whether `meta` (from `symlink_metadata`) represents a POSIX symlink or Windows NTFS reparse point.
 pub(super) fn is_symlink_or_reparse_point(meta: &fs::Metadata) -> bool {
@@ -41,27 +38,6 @@ pub(super) fn is_symlink_or_reparse_point(meta: &fs::Metadata) -> bool {
     }
 }
 
-/// Batches literal paths under a per-invocation character ceiling.
-pub(super) fn batch_paths(paths: &[String], max_chars: usize) -> Vec<Vec<String>> {
-    let mut batches = Vec::new();
-    let mut current = Vec::new();
-    let mut used = 0usize;
-    for path in paths {
-        let cost = path.len() + 16;
-        if !current.is_empty() && used + cost > max_chars {
-            batches.push(current);
-            current = Vec::new();
-            used = 0;
-        }
-        current.push(path.clone());
-        used += cost;
-    }
-    if !current.is_empty() {
-        batches.push(current);
-    }
-    batches
-}
-
 /// Reads `git ls-tree -r -z` `(mode, blob_oid)` entries for `paths` inside `commit_oid`.
 pub(super) fn read_tree_entries_for_paths(
     cli: &GitCli,
@@ -75,7 +51,7 @@ pub(super) fn read_tree_entries_for_paths(
         return Ok(map);
     }
     let runner = CheckpointGitRunner::new(cli);
-    for batch in batch_paths(paths, MAX_PATHSPEC_CHARS) {
+    for batch in batch_literal_paths(paths, MAX_PATHSPEC_CHARS) {
         let mut args = vec![
             "ls-tree".to_string(),
             "-r".to_string(),
@@ -215,7 +191,7 @@ pub(super) fn run_git_restore_worktree(
         return Ok(());
     }
     let runner = CheckpointGitRunner::new(cli);
-    for batch in batch_paths(paths, MAX_PATHSPEC_CHARS) {
+    for batch in batch_literal_paths(paths, MAX_PATHSPEC_CHARS) {
         let mut args = vec![
             "restore".to_string(),
             format!("--source={source_commit}"),

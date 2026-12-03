@@ -28,10 +28,12 @@ use super::{
         CheckpointGitCall, CheckpointGitRunner, checkpoint_identity_env, durable_write_args,
         index_isolation_args, quote_git_alternate_dir,
     },
-    object_publish::{commit_tree, publish_private_objects, update_hidden_ref, write_tree},
+    object_publish::{
+        CommitTreeInput, commit_tree, publish_private_objects, update_hidden_ref, write_tree,
+    },
     types::{
-        CHECKPOINT_GIT_OP_TIMEOUT_MS, CHECKPOINT_HEAD_REFLOG_SCAN_LIMIT,
-        CHECKPOINT_NESTED_REPO_BUDGET_MS, CHECKPOINT_NESTED_REPO_MAX_CANDIDATES,
+        CHECKPOINT_HEAD_REFLOG_SCAN_LIMIT, CHECKPOINT_NESTED_REPO_BUDGET_MS,
+        CHECKPOINT_NESTED_REPO_MAX_CANDIDATES,
     },
 };
 
@@ -42,20 +44,6 @@ pub struct CaptureSnapshotRequest {
     pub checkpoint_ref: String,
     pub scope_key: String,
     pub timeout: Duration,
-}
-
-// Builder constructor consumed by CheckpointService runtime orchestration (Ticket #106).
-#[allow(dead_code)]
-impl CaptureSnapshotRequest {
-    /// Creates a capture request with the standard 30-second checkpoint Git timeout.
-    pub fn new(cwd: PathBuf, checkpoint_ref: String, scope_key: String) -> Self {
-        Self {
-            cwd,
-            checkpoint_ref,
-            scope_key,
-            timeout: Duration::from_millis(CHECKPOINT_GIT_OP_TIMEOUT_MS),
-        }
-    }
 }
 
 /// Published hidden-ref snapshot metadata produced by `capture_checkpoint_snapshot`.
@@ -236,23 +224,27 @@ fn capture_once(
         runner,
         repo,
         request,
-        head_oid.as_deref(),
-        sparse_checkout,
-        &config_out,
-        &prefix_with_slash,
+        &CaptureIndexContext {
+            head_oid: head_oid.as_deref(),
+            sparse_checkout,
+            config_out: &config_out,
+            prefix: &prefix_with_slash,
+        },
         remaining_budget(deadline)?,
     );
     let previous_tree = seed_scratch_index(
         runner,
         repo,
-        &request.cwd,
-        head_oid.as_deref(),
-        &scratch.temp_index,
-        &commit_env,
-        cache_slot.as_ref(),
-        &prefix_with_slash,
-        rebuild_index,
-        deadline,
+        &SeedIndexInput {
+            cwd: &request.cwd,
+            head_oid: head_oid.as_deref(),
+            temp_index: &scratch.temp_index,
+            commit_env: &commit_env,
+            cache_slot: cache_slot.as_ref(),
+            prefix: &prefix_with_slash,
+            rebuild_index,
+            deadline,
+        },
     )?;
 
     stage_worktree_with_recovery(
@@ -290,64 +282,75 @@ fn capture_once(
         runner,
         repo,
         request,
-        &scratch,
-        &commit_env,
-        &tree_oid,
-        head_oid,
-        head_mark.as_deref(),
-        kept_linked.then_some(cache_slot).flatten(),
-        index_policy,
-        deadline,
+        PublishSnapshotInput {
+            scratch: &scratch,
+            commit_env: &commit_env,
+            tree_oid: &tree_oid,
+            head_oid,
+            head_mark: head_mark.as_deref(),
+            cache_slot: kept_linked.then_some(cache_slot).flatten(),
+            index_policy,
+            deadline,
+        },
     )
+}
+
+/// Inputs bundled for committing a staged tree, publishing private objects, and updating the hidden ref.
+struct PublishSnapshotInput<'a> {
+    scratch: &'a CaptureScratchSpace,
+    commit_env: &'a [(&'a str, &'a str)],
+    tree_oid: &'a str,
+    head_oid: Option<String>,
+    head_mark: Option<&'a str>,
+    cache_slot: Option<(CaptureIndexLocation, String)>,
+    index_policy: CaptureIndexPolicy,
+    deadline: Instant,
 }
 
 /// Commits `tree_oid`, publishes private objects into shared `.git/objects`, updates the hidden ref,
 /// and persists the reusable capture index slot when linked.
-#[allow(clippy::too_many_arguments)]
 fn publish_committed_snapshot(
     runner: &CheckpointGitRunner<'_>,
     repo: &ResolvedRepository,
     request: &CaptureSnapshotRequest,
-    scratch: &CaptureScratchSpace,
-    commit_env: &[(&str, &str)],
-    tree_oid: &str,
-    head_oid: Option<String>,
-    head_mark: Option<&str>,
-    cache_slot: Option<(CaptureIndexLocation, String)>,
-    index_policy: CaptureIndexPolicy,
-    deadline: Instant,
+    input: PublishSnapshotInput<'_>,
 ) -> Result<CapturedSnapshot, CaptureAttemptError> {
     let commit_oid = commit_tree(
         runner,
-        &request.cwd,
-        tree_oid,
-        head_oid.as_deref(),
-        &request.checkpoint_ref,
-        head_mark,
-        commit_env,
-        remaining_budget(deadline)?,
+        &CommitTreeInput {
+            cwd: &request.cwd,
+            tree_oid: input.tree_oid,
+            head_oid: input.head_oid.as_deref(),
+            checkpoint_ref: &request.checkpoint_ref,
+            head_mark: input.head_mark,
+            commit_env: input.commit_env,
+            timeout: remaining_budget(input.deadline)?,
+        },
     )
     .map_err(CaptureAttemptError::Fatal)?;
 
-    publish_private_objects(&scratch.private_objects, &scratch.shared_objects)
-        .map_err(CaptureAttemptError::Fatal)?;
+    publish_private_objects(
+        &input.scratch.private_objects,
+        &input.scratch.shared_objects,
+    )
+    .map_err(CaptureAttemptError::Fatal)?;
     update_hidden_ref(
         runner,
         &request.cwd,
         &request.checkpoint_ref,
         &commit_oid,
-        remaining_budget(deadline)?,
+        remaining_budget(input.deadline)?,
     )
     .map_err(CaptureAttemptError::Fatal)?;
 
-    if let Some((location, fingerprint)) = cache_slot {
+    if let Some((location, fingerprint)) = input.cache_slot {
         save_capture_index(
             &location,
-            &scratch.kept_index,
-            tree_oid,
+            &input.scratch.kept_index,
+            input.tree_oid,
             &fingerprint,
             current_epoch_ms(),
-            index_policy,
+            input.index_policy,
         );
     }
 
@@ -356,8 +359,8 @@ fn publish_committed_snapshot(
         git_common_dir: repo.git_common_dir.clone(),
         ref_name: request.checkpoint_ref.clone(),
         commit_oid,
-        tree_oid: tree_oid.to_string(),
-        head_oid,
+        tree_oid: input.tree_oid.to_string(),
+        head_oid: input.head_oid,
         captured_at_secs: (current_epoch_ms() / 1_000) as i64,
     })
 }
@@ -367,7 +370,7 @@ fn remaining_budget(deadline: Instant) -> Result<Duration, CaptureAttemptError> 
     let now = Instant::now();
     if now >= deadline {
         return Err(CaptureAttemptError::Fatal(RuntimeError::Checkpoint(
-            CheckpointError::RestoreFailed("checkpoint capture timed out".into()),
+            CheckpointError::Timeout("checkpoint capture timed out".into()),
         )));
     }
     Ok(deadline.saturating_duration_since(now))
@@ -475,80 +478,88 @@ fn read_conversion_config(
     ))
 }
 
+/// Conversion and repository context used to determine scratch capture index cache eligibility.
+struct CaptureIndexContext<'a> {
+    head_oid: Option<&'a str>,
+    sparse_checkout: bool,
+    config_out: &'a str,
+    prefix: &'a str,
+}
+
 /// Prepares the cache slot location and conversion fingerprint when capture index reuse is eligible.
-#[allow(clippy::too_many_arguments)]
 fn prepare_capture_index_slot(
     runner: &CheckpointGitRunner<'_>,
     repo: &ResolvedRepository,
     request: &CaptureSnapshotRequest,
-    head_oid: Option<&str>,
-    sparse_checkout: bool,
-    config_out: &str,
-    prefix: &str,
+    ctx: &CaptureIndexContext<'_>,
     timeout: Duration,
 ) -> Option<(CaptureIndexLocation, String)> {
-    if head_oid.is_none() || sparse_checkout {
+    if ctx.head_oid.is_none() || ctx.sparse_checkout {
         return None;
     }
     let location = locate_capture_index(&repo.git_common_dir, &request.scope_key, &request.cwd);
     let fingerprint = compute_fingerprint(
         runner,
         &request.cwd,
-        config_out,
+        ctx.config_out,
         &repo.git_common_dir,
         &repo.repo_root,
-        prefix,
+        ctx.prefix,
         timeout,
     );
     Some((location, fingerprint))
 }
 
-/// Seeds `temp_index` either by claiming a valid cached capture index or reading `HEAD` directly.
-#[allow(clippy::too_many_arguments)]
+/// Input parameters for seeding the temporary scratch index from cache or `HEAD`.
+struct SeedIndexInput<'a> {
+    cwd: &'a Path,
+    head_oid: Option<&'a str>,
+    temp_index: &'a Path,
+    commit_env: &'a [(&'a str, &'a str)],
+    cache_slot: Option<&'a (CaptureIndexLocation, String)>,
+    prefix: &'a str,
+    rebuild_index: bool,
+    deadline: Instant,
+}
+
+/// Seeds `input.temp_index` either by claiming a valid cached capture index or reading `HEAD` directly.
 fn seed_scratch_index(
     runner: &CheckpointGitRunner<'_>,
     repo: &ResolvedRepository,
-    cwd: &Path,
-    head_oid: Option<&str>,
-    temp_index: &Path,
-    commit_env: &[(&str, &str)],
-    cache_slot: Option<&(CaptureIndexLocation, String)>,
-    prefix: &str,
-    rebuild_index: bool,
-    deadline: Instant,
+    input: &SeedIndexInput<'_>,
 ) -> Result<Option<String>, CaptureAttemptError> {
-    let Some(head) = head_oid else {
+    let Some(head) = input.head_oid else {
         return Ok(None);
     };
-    if !rebuild_index
-        && let Some((location, fingerprint)) = cache_slot
+    if !input.rebuild_index
+        && let Some((location, fingerprint)) = input.cache_slot
         && let Some(prev_tree) = claim_capture_index(
             runner,
             &ClaimCaptureIndexInput {
                 location,
                 fingerprint,
                 repo_root: &repo.repo_root,
-                prefix,
+                prefix: input.prefix,
                 head_oid: head,
-                index_file: temp_index,
-                commit_env,
-                timeout: remaining_budget(deadline)?,
+                index_file: input.temp_index,
+                commit_env: input.commit_env,
+                timeout: remaining_budget(input.deadline)?,
             },
         )
     {
         return Ok(Some(prev_tree));
     }
 
-    let _ = fs::remove_file(temp_index);
+    let _ = fs::remove_file(input.temp_index);
     let mut args: Vec<&str> = index_isolation_args().to_vec();
     args.extend(["read-tree", head]);
     let out = runner
         .run(CheckpointGitCall {
-            cwd,
+            cwd: input.cwd,
             args: &args,
             stdin: None,
-            extra_env: commit_env,
-            timeout: remaining_budget(deadline)?,
+            extra_env: input.commit_env,
+            timeout: remaining_budget(input.deadline)?,
             max_stdout_bytes: DEFAULT_GIT_METADATA_MAX_BYTES,
         })
         .map_err(CaptureAttemptError::Fatal)?;

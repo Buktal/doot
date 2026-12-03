@@ -481,6 +481,8 @@ pub enum CheckpointError {
     RestoreBlocked,
     #[error("工作区检查点恢复失败：{0}")]
     RestoreFailed(String),
+    #[error("工作区检查点操作超时：{0}")]
+    Timeout(String),
     #[error("找不到对应的中断恢复事务或恢复前快照已失效")]
     InterruptedRestoreMissing,
 }
@@ -496,7 +498,9 @@ impl CheckpointError {
                 CommandFailureCode::CheckpointConflictConfirmationRequired
             }
             Self::RestoreBlocked => CommandFailureCode::CheckpointRestoreBlocked,
-            Self::RestoreFailed(_) => CommandFailureCode::CheckpointRestoreFailed,
+            Self::RestoreFailed(_) | Self::Timeout(_) => {
+                CommandFailureCode::CheckpointRestoreFailed
+            }
             Self::InterruptedRestoreMissing => {
                 CommandFailureCode::CheckpointInterruptedRestoreMissing
             }
@@ -514,6 +518,7 @@ impl CheckpointError {
             }
             Self::RestoreBlocked => "当前执行根目录忙碌或受阻，暂不可恢复检查点",
             Self::RestoreFailed(_) => "工作区检查点恢复失败",
+            Self::Timeout(_) => "工作区检查点操作超时",
             Self::InterruptedRestoreMissing => "中断恢复事务不存在或快照已失效",
         }
     }

@@ -20,15 +20,69 @@ use crate::{
 };
 
 use super::{
-    attribution::{ComputedTurnChanges, compute_turn_changes},
-    capture_index::remove_capture_indexes_for_scopes,
+    attribution::{ComputedTurnChanges, TurnChangesInput, compute_turn_changes},
+    capture_index::{remove_capture_indexes_for_cwd, remove_capture_indexes_for_scopes},
     diff_ops::{delete_checkpoint_refs, list_checkpoint_refs},
     git_capture::{
         CaptureOutcome, CaptureSnapshotRequest, CapturedSnapshot, capture_checkpoint_snapshot,
     },
     service::{BASELINE_TIMEOUT_BACKOFF_THRESHOLD, CheckpointService},
-    types::{CheckpointStatus, after_ref_name, before_ref_name, thread_ref_prefix},
+    types::{
+        CHECKPOINT_REFS_PREFIX, CheckpointStatus, after_ref_name, before_ref_name,
+        thread_ref_prefix,
+    },
 };
+
+/// Context carried while persisting a pre-turn `before` checkpoint capture outcome.
+struct BeforeCaptureContext {
+    thread_id: Uuid,
+    turn_id: Uuid,
+    workspace_id: Option<Uuid>,
+    execution_root: String,
+    root_key: String,
+    now_ms: i64,
+}
+
+/// Parameters for persisting a status-only `StoredTurnCheckpoint` without Git ref coordinates.
+struct StatusCheckpointInput {
+    thread_id: Uuid,
+    turn_id: Uuid,
+    workspace_id: Option<Uuid>,
+    execution_root: String,
+    status: CheckpointStatus,
+    error_code: Option<String>,
+    error_message: Option<String>,
+    now_ms: i64,
+}
+
+impl StatusCheckpointInput {
+    /// Converts this status-only input into a persistable `StoredTurnCheckpoint` row.
+    fn into_record(self) -> StoredTurnCheckpoint {
+        StoredTurnCheckpoint {
+            turn_id: self.turn_id,
+            thread_id: self.thread_id,
+            workspace_id: self.workspace_id,
+            execution_root: self.execution_root,
+            repo_root: None,
+            status: self.status,
+            before_ref: None,
+            before_commit: None,
+            before_head: None,
+            after_ref: None,
+            after_commit: None,
+            after_head: None,
+            files: Vec::new(),
+            total_files: 0,
+            total_additions: 0,
+            total_deletions: 0,
+            error_code: self.error_code,
+            error_message: self.error_message,
+            restored_at: None,
+            created_at: self.now_ms,
+            updated_at: self.now_ms,
+        }
+    }
+}
 
 impl CheckpointService {
     /// Captures the pre-turn `before` baseline snapshot under the configured 5-second budget.
@@ -44,16 +98,19 @@ impl CheckpointService {
         let now_ms = now_epoch_millis();
 
         if self.is_in_timeout_backoff(&root_key) {
-            self.persist_status_checkpoint(
+            self.persist_status_checkpoint(StatusCheckpointInput {
                 thread_id,
                 turn_id,
                 workspace_id,
-                exec_str,
-                CheckpointStatus::SkippedTimeout,
-                Some("checkpoint_baseline_timeout_backoff".into()),
-                Some("同一执行根目录连续基线捕获超时，已短暂跳过本次检查点基线".into()),
+                execution_root: exec_str,
+                status: CheckpointStatus::SkippedTimeout,
+                error_code: Some("checkpoint_baseline_timeout_backoff".into()),
+                error_message: Some(
+                    "Consecutive baseline captures timed out for this execution root; checkpoint skipped temporarily."
+                        .into(),
+                ),
                 now_ms,
-            )
+            })
             .await;
             return;
         }
@@ -73,56 +130,52 @@ impl CheckpointService {
             .await;
 
         self.record_before_capture_outcome(
-            thread_id,
-            turn_id,
-            workspace_id,
-            exec_str,
-            &root_key,
-            now_ms,
+            BeforeCaptureContext {
+                thread_id,
+                turn_id,
+                workspace_id,
+                execution_root: exec_str,
+                root_key,
+                now_ms,
+            },
             capture_result,
         )
         .await;
     }
 
     /// Persists the `before` snapshot outcome (`capturing`, `non_git`, `skipped_timeout`, or `error`).
-    #[allow(clippy::too_many_arguments)]
     async fn record_before_capture_outcome(
         &self,
-        thread_id: Uuid,
-        turn_id: Uuid,
-        workspace_id: Option<Uuid>,
-        exec_str: String,
-        root_key: &str,
-        now_ms: i64,
+        ctx: BeforeCaptureContext,
         capture_result: Result<CaptureOutcome, RuntimeError>,
     ) {
         match capture_result {
             Ok(CaptureOutcome::NonGit) => {
-                self.record_timeout_reset(root_key);
-                self.persist_status_checkpoint(
-                    thread_id,
-                    turn_id,
-                    workspace_id,
-                    exec_str,
-                    CheckpointStatus::NonGit,
-                    None,
-                    None,
-                    now_ms,
-                )
+                self.record_timeout_reset(&ctx.root_key);
+                self.persist_status_checkpoint(StatusCheckpointInput {
+                    thread_id: ctx.thread_id,
+                    turn_id: ctx.turn_id,
+                    workspace_id: ctx.workspace_id,
+                    execution_root: ctx.execution_root,
+                    status: CheckpointStatus::NonGit,
+                    error_code: None,
+                    error_message: None,
+                    now_ms: ctx.now_ms,
+                })
                 .await;
             }
             Ok(CaptureOutcome::Captured(snap)) => {
-                self.record_timeout_reset(root_key);
+                self.record_timeout_reset(&ctx.root_key);
                 self.inner
                     .before_timestamps
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .insert(turn_id, snap.captured_at_secs);
+                    .insert(ctx.turn_id, snap.captured_at_secs);
                 let record = StoredTurnCheckpoint {
-                    turn_id,
-                    thread_id,
-                    workspace_id,
-                    execution_root: exec_str,
+                    turn_id: ctx.turn_id,
+                    thread_id: ctx.thread_id,
+                    workspace_id: ctx.workspace_id,
+                    execution_root: ctx.execution_root,
                     repo_root: Some(snap.repo_root.to_string_lossy().into_owned()),
                     status: CheckpointStatus::Capturing,
                     before_ref: Some(snap.ref_name),
@@ -138,8 +191,8 @@ impl CheckpointService {
                     error_code: None,
                     error_message: None,
                     restored_at: None,
-                    created_at: now_ms,
-                    updated_at: now_ms,
+                    created_at: ctx.now_ms,
+                    updated_at: ctx.now_ms,
                 };
                 let _ = self
                     .inner
@@ -148,59 +201,41 @@ impl CheckpointService {
                     .await;
             }
             Err(err) if is_timeout_error(&err) => {
-                self.record_timeout_increment(root_key);
-                self.persist_status_checkpoint(
-                    thread_id,
-                    turn_id,
-                    workspace_id,
-                    exec_str,
-                    CheckpointStatus::SkippedTimeout,
-                    Some("checkpoint_baseline_timeout".into()),
-                    Some("执行前工作区基线捕获超时，已跳过本轮检查点".into()),
-                    now_ms,
-                )
+                self.record_timeout_increment(&ctx.root_key);
+                self.persist_status_checkpoint(StatusCheckpointInput {
+                    thread_id: ctx.thread_id,
+                    turn_id: ctx.turn_id,
+                    workspace_id: ctx.workspace_id,
+                    execution_root: ctx.execution_root,
+                    status: CheckpointStatus::SkippedTimeout,
+                    error_code: Some("checkpoint_baseline_timeout".into()),
+                    error_message: Some(
+                        "Pre-turn baseline capture timed out; checkpoint skipped for this turn."
+                            .into(),
+                    ),
+                    now_ms: ctx.now_ms,
+                })
                 .await;
             }
             Err(err) => {
-                self.persist_status_checkpoint(
-                    thread_id,
-                    turn_id,
-                    workspace_id,
-                    exec_str,
-                    CheckpointStatus::Error,
-                    Some(err.code().as_str().to_string()),
-                    Some(err.summary().to_string()),
-                    now_ms,
-                )
+                self.persist_status_checkpoint(StatusCheckpointInput {
+                    thread_id: ctx.thread_id,
+                    turn_id: ctx.turn_id,
+                    workspace_id: ctx.workspace_id,
+                    execution_root: ctx.execution_root,
+                    status: CheckpointStatus::Error,
+                    error_code: Some(err.code().as_str().to_string()),
+                    error_message: Some(err.summary().to_string()),
+                    now_ms: ctx.now_ms,
+                })
                 .await;
             }
         }
     }
 
     /// Persists a status-only checkpoint record (without Git refs) and broadcasts `TurnCheckpointUpdated`.
-    #[allow(clippy::too_many_arguments)]
-    async fn persist_status_checkpoint(
-        &self,
-        thread_id: Uuid,
-        turn_id: Uuid,
-        workspace_id: Option<Uuid>,
-        exec_str: String,
-        status: CheckpointStatus,
-        error_code: Option<String>,
-        error_message: Option<String>,
-        now_ms: i64,
-    ) {
-        let record = make_status_checkpoint(
-            thread_id,
-            turn_id,
-            workspace_id,
-            exec_str,
-            None,
-            status,
-            error_code,
-            error_message,
-            now_ms,
-        );
+    async fn persist_status_checkpoint(&self, input: StatusCheckpointInput) {
+        let record = input.into_record();
         let _ = self
             .inner
             .runtime
@@ -277,12 +312,14 @@ impl CheckpointService {
                 CaptureOutcome::Captured(snap) => {
                     let changes = compute_turn_changes(
                         &cli,
-                        &snap.repo_root,
-                        &before_commit,
-                        &snap.commit_oid,
-                        before_head.as_deref(),
-                        snap.head_oid.as_deref(),
-                        before_captured_at_secs,
+                        &TurnChangesInput {
+                            cwd: &snap.repo_root,
+                            before_commit: &before_commit,
+                            after_commit: &snap.commit_oid,
+                            before_head: before_head.as_deref(),
+                            after_head: snap.head_oid.as_deref(),
+                            before_captured_at_secs,
+                        },
                     )?;
                     if changes.total_files == 0 {
                         let mut refs = vec![snap.ref_name.clone()];
@@ -555,7 +592,7 @@ impl CheckpointService {
             .await;
     }
 
-    /// Batch-deletes any hidden Git refs owned by a removed workspace.
+    /// Batch-deletes any hidden Git refs and scratch capture indexes owned by a removed workspace.
     pub(super) async fn handle_cleanup_workspace(
         &self,
         workspace_path: PathBuf,
@@ -568,16 +605,34 @@ impl CheckpointService {
         let _ = self
             .run_blocking("checkpoint workspace cleanup", move || {
                 let mut refs_by_repo: HashMap<PathBuf, Vec<String>> = HashMap::new();
+                let mut scopes_by_repo: HashMap<PathBuf, HashSet<String>> = HashMap::new();
                 for item in collected_refs {
-                    refs_by_repo
-                        .entry(PathBuf::from(item.repo_root))
-                        .or_default()
-                        .push(item.ref_name);
+                    let repo = PathBuf::from(item.repo_root);
+                    if let Some(scope) = scope_from_checkpoint_ref(&item.ref_name) {
+                        scopes_by_repo
+                            .entry(repo.clone())
+                            .or_default()
+                            .insert(scope.to_string());
+                    }
+                    refs_by_repo.entry(repo).or_default().push(item.ref_name);
                 }
                 for (repo_root, refs) in refs_by_repo {
-                    if repo_root.is_dir() {
-                        let _ = delete_checkpoint_refs(&cli, &repo_root, &refs);
+                    if !repo_root.is_dir() {
+                        continue;
                     }
+                    let _ = delete_checkpoint_refs(&cli, &repo_root, &refs);
+                    if let Some(scope_set) = scopes_by_repo.remove(&repo_root)
+                        && !scope_set.is_empty()
+                        && let Ok(resolved) = cli.resolve_repository(&repo_root)
+                    {
+                        let scopes: Vec<String> = scope_set.into_iter().collect();
+                        remove_capture_indexes_for_scopes(&resolved.git_common_dir, &scopes);
+                    }
+                }
+                if workspace_path.is_dir()
+                    && let Ok(resolved) = cli.resolve_repository(&workspace_path)
+                {
+                    remove_capture_indexes_for_cwd(&resolved.git_common_dir, &workspace_path);
                 }
                 Ok(())
             })
@@ -617,49 +672,17 @@ impl CheckpointService {
     }
 }
 
-/// Constructs a terminal or status-only `StoredTurnCheckpoint` without Git ref coordinates.
-#[allow(clippy::too_many_arguments)]
-fn make_status_checkpoint(
-    thread_id: Uuid,
-    turn_id: Uuid,
-    workspace_id: Option<Uuid>,
-    execution_root: String,
-    repo_root: Option<String>,
-    status: CheckpointStatus,
-    error_code: Option<String>,
-    error_message: Option<String>,
-    now_ms: i64,
-) -> StoredTurnCheckpoint {
-    StoredTurnCheckpoint {
-        turn_id,
-        thread_id,
-        workspace_id,
-        execution_root,
-        repo_root,
-        status,
-        before_ref: None,
-        before_commit: None,
-        before_head: None,
-        after_ref: None,
-        after_commit: None,
-        after_head: None,
-        files: Vec::new(),
-        total_files: 0,
-        total_additions: 0,
-        total_deletions: 0,
-        error_code,
-        error_message,
-        restored_at: None,
-        created_at: now_ms,
-        updated_at: now_ms,
-    }
+/// Extracts the owning thread scope key from a hidden ref `refs/pamu/checkpoints/<scope>/...`.
+fn scope_from_checkpoint_ref(ref_name: &str) -> Option<&str> {
+    ref_name
+        .strip_prefix(CHECKPOINT_REFS_PREFIX)?
+        .strip_prefix('/')?
+        .split('/')
+        .next()
+        .filter(|scope| !scope.is_empty())
 }
 
 /// Returns whether `error` represents a checkpoint Git subprocess or deadline timeout.
 fn is_timeout_error(error: &RuntimeError) -> bool {
-    matches!(
-        error,
-        RuntimeError::Checkpoint(CheckpointError::RestoreFailed(msg))
-            if msg.contains("timed out")
-    )
+    matches!(error, RuntimeError::Checkpoint(CheckpointError::Timeout(_)))
 }

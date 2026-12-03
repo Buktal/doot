@@ -16,7 +16,10 @@ import type {
   RestoreCheckpointResult,
 } from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
-import { createCheckpointRestoreDialogStore } from "@/features/checkpoints/checkpointRestoreDialogStore";
+import {
+  buildInlineDiffCacheKey,
+  createCheckpointRestoreDialogStore,
+} from "@/features/checkpoints/checkpointRestoreDialogStore";
 
 // Builds a minimal TurnCheckpointSummary fixture for controller tests.
 function makeCheckpoint() {
@@ -413,5 +416,77 @@ describe("checkpointRestoreDialogStore async controller", () => {
     // Collapsing toggles off.
     await store.getState().toggleExpandedDiffPath("src/app.ts");
     expect(store.getState().expandedDiffPath).toBeNull();
+  });
+
+  test("passes cumulative scope and target turnId when inspecting later-turn file in inline turn diff mode", async () => {
+    const diffCalls: CheckpointDiffRequest[] = [];
+    const store = createCheckpointRestoreDialogStore({
+      collectDirtyPaths: () => [],
+      previewCheckpointRestore: async (req) =>
+        makePreview(
+          [
+            makeFile({ path: "src/turn1.ts", sourceTurnId: "turn-1" }),
+            makeFile({ path: "src/turn2.ts", sourceTurnId: "turn-2" }),
+          ],
+          {
+            scope: req.scope,
+            includedTurnIds:
+              req.scope === "cumulative" ? ["turn-1", "turn-2"] : ["turn-1"],
+          },
+        ),
+      restoreCheckpoint: async () => {
+        throw new Error("unused");
+      },
+      getCheckpointDiff: async (req): Promise<CheckpointDiffResult> => {
+        diffCalls.push(req);
+        return {
+          threadId: req.threadId,
+          turnId: req.turnId,
+          mode: req.mode,
+          path: req.path ?? null,
+          diff: `cumulative ${req.mode} diff for ${req.path}`,
+          truncated: false,
+          totalBytes: 32,
+        };
+      },
+      syncWorkbench: async () => {},
+    });
+
+    store.getState().openDialog({
+      threadId: "thread-1",
+      turnId: "turn-1",
+      checkpoint: makeCheckpoint(),
+      executionRoot: "/repo/pamu",
+      scope: "cumulative",
+    });
+    await store.getState().loadPreview();
+
+    await store.getState().toggleExpandedDiffPath("src/turn2.ts");
+    await store.getState().setInlineDiffMode("turn");
+
+    expect(diffCalls).toEqual([
+      {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        mode: "restore_preview",
+        scope: "cumulative",
+        path: "src/turn2.ts",
+      },
+      {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        mode: "turn",
+        scope: "cumulative",
+        path: "src/turn2.ts",
+      },
+    ]);
+    const cacheKey = buildInlineDiffCacheKey(
+      "cumulative",
+      "turn",
+      "src/turn2.ts",
+    );
+    expect(store.getState().inlineDiffCache[cacheKey]?.diff).toBe(
+      "cumulative turn diff for src/turn2.ts",
+    );
   });
 });

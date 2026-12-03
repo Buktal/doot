@@ -9,7 +9,6 @@ export {
   CheckpointDiffDialogBody,
   type CheckpointDiffDialogBodyProps,
   type CheckpointDiffDialogProps,
-  type CheckpointDiffFetcher,
   fetchTurnCheckpointDiff,
 } from "./CheckpointDiffDialog";
 export {
@@ -27,6 +26,7 @@ export {
   classifyCheckpointDiff,
   getCheckpointFileKindBadge,
   isCheckpointCardVisible,
+  resolveCheckpointEmptyDetail,
   resolveCheckpointRestoreAvailability,
   resolveCheckpointStatusBadge,
   splitCheckpointPath,
@@ -47,6 +47,7 @@ export {
 export {
   canSubmitCheckpointRestore,
   createDefaultRestoreSelection,
+  formatCheckpointErrorWithId,
   type GroupedCheckpointRestoreFiles,
   getRestoreActionBadge,
   getRestoreBlockedReasonKey,

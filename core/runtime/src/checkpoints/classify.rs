@@ -13,10 +13,13 @@ use uuid::Uuid;
 use crate::{RuntimeError, git::cli::GitCli, storage::StoredTurnCheckpoint};
 
 use super::{
-    attribution::compute_turn_changes,
+    attribution::{TurnChangesInput, compute_unbounded_turn_files},
     diff_ops::resolve_checkpoint_ref,
     git_exec::{CheckpointGitCall, CheckpointGitRunner},
-    types::{CheckpointFileChangeKind, CheckpointFileSummary, CheckpointRestoreFileClassification},
+    types::{
+        CheckpointFileChangeKind, CheckpointFileSummary, CheckpointRestoreFileClassification,
+        CheckpointRestoreFileReason,
+    },
     worktree_apply::{
         hash_symlink_target, hash_worktree_files_batch, is_symlink_or_reparse_point,
         read_tree_entries_for_paths,
@@ -32,16 +35,29 @@ pub(super) struct TreeEntry {
 
 /// Aggregated per-file plan computed before classifying disk state.
 #[derive(Clone, Debug)]
-struct AggregatedFileSpec {
-    path: String,
-    old_path: Option<String>,
-    kind: CheckpointFileChangeKind,
-    additions: u32,
-    deletions: u32,
-    is_binary: bool,
-    source_turn_id: Uuid,
-    target_before_commit: String,
-    expected_after_commit: String,
+pub(super) struct AggregatedFileSpec {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub kind: CheckpointFileChangeKind,
+    pub additions: u32,
+    pub deletions: u32,
+    pub is_binary: bool,
+    pub source_turn_id: Uuid,
+    pub target_before_commit: String,
+    pub expected_after_commit: String,
+}
+
+/// Output of `aggregate_scope_file_specs` pairing deduplicated file specs with complete per-turn path sets.
+pub(super) struct AggregatedScopeSpecs {
+    pub specs: Vec<AggregatedFileSpec>,
+    pub turn_file_paths: HashMap<Uuid, Vec<String>>,
+}
+
+/// Output of `classify_scope_entries` carrying classified entries, missing-ref flag, and complete per-turn paths.
+pub(super) struct ScopeClassificationResult {
+    pub entries: Vec<PlannedRestoreEntry>,
+    pub any_ref_missing: bool,
+    pub turn_file_paths: HashMap<Uuid, Vec<String>>,
 }
 
 /// Fully classified file restore plan shared by `preview_checkpoint_restore` and TOCTOU restore checks.
@@ -59,7 +75,26 @@ pub(super) struct PlannedRestoreEntry {
     pub old_path_before_entry: Option<TreeEntry>,
     pub classification: CheckpointRestoreFileClassification,
     pub default_selected: bool,
-    pub reason: Option<String>,
+    pub reason: Option<CheckpointRestoreFileReason>,
+}
+
+/// Shared read-only context for classifying individual aggregated restore entries.
+struct ClassifyContext<'a> {
+    cli: &'a GitCli,
+    repo_root: &'a Path,
+    missing_commits: &'a HashSet<String>,
+    tree_cache: &'a HashMap<String, HashMap<String, TreeEntry>>,
+    unsaved_set: &'a HashSet<String>,
+    disk_hashes: &'a HashMap<String, String>,
+    timeout: Duration,
+}
+
+/// Resolved `before` and `after` tree entries for a file path and its optional rename source path.
+struct SpecTreeEntries<'a> {
+    before: Option<&'a TreeEntry>,
+    after: Option<&'a TreeEntry>,
+    old_before: Option<&'a TreeEntry>,
+    old_after: Option<&'a TreeEntry>,
 }
 
 /// Normalizes a workspace- or repo-relative path to clean forward-slash form without leading `./`.
@@ -95,41 +130,49 @@ pub(super) fn classify_scope_entries(
     checkpoints: &[StoredTurnCheckpoint],
     unsaved_paths: &[String],
     timeout: Duration,
-) -> Result<(Vec<PlannedRestoreEntry>, bool), RuntimeError> {
+) -> Result<ScopeClassificationResult, RuntimeError> {
     let missing_commits = collect_missing_commits(cli, repo_root, checkpoints, timeout)?;
-    let specs = aggregate_scope_file_specs(cli, repo_root, checkpoints)?;
+    let aggregated = aggregate_scope_file_specs(cli, repo_root, checkpoints)?;
+    let specs = aggregated.specs;
+    let turn_file_paths = aggregated.turn_file_paths;
     let any_ref_missing = !missing_commits.is_empty()
         || checkpoints
             .first()
             .is_none_or(|c| c.before_commit.is_none() || c.after_commit.is_none());
     if specs.is_empty() {
-        return Ok((Vec::new(), any_ref_missing));
+        return Ok(ScopeClassificationResult {
+            entries: Vec::new(),
+            any_ref_missing,
+            turn_file_paths,
+        });
     }
 
     let tree_cache = load_needed_trees(cli, repo_root, &specs, &missing_commits, timeout)?;
     let unsaved_set = build_normalized_unsaved_set(cli, execution_root, unsaved_paths);
     let disk_hashes = batch_hash_candidate_files(cli, repo_root, &specs, timeout)?;
+    let ctx = ClassifyContext {
+        cli,
+        repo_root,
+        missing_commits: &missing_commits,
+        tree_cache: &tree_cache,
+        unsaved_set: &unsaved_set,
+        disk_hashes: &disk_hashes,
+        timeout,
+    };
 
     let entries = specs
         .into_iter()
-        .map(|spec| {
-            classify_single_spec(
-                cli,
-                repo_root,
-                spec,
-                &missing_commits,
-                &tree_cache,
-                &unsaved_set,
-                &disk_hashes,
-                timeout,
-            )
-        })
+        .map(|spec| classify_single_spec(&ctx, spec))
         .collect();
-    Ok((entries, any_ref_missing))
+    Ok(ScopeClassificationResult {
+        entries,
+        any_ref_missing,
+        turn_file_paths,
+    })
 }
 
 /// Collects every referenced checkpoint commit OID whose object or `before` ref is missing from Git.
-fn collect_missing_commits(
+pub(super) fn collect_missing_commits(
     cli: &GitCli,
     repo_root: &Path,
     checkpoints: &[StoredTurnCheckpoint],
@@ -162,14 +205,16 @@ fn collect_missing_commits(
 }
 
 /// Aggregates chronologically ordered checkpoints into one `AggregatedFileSpec` per affected path,
-/// taking the earliest `before_commit` as restore target and the latest `after_commit` as expected state.
-fn aggregate_scope_file_specs(
+/// taking the earliest `before_commit` as restore target and the latest `after_commit` as expected state,
+/// while recording each turn's complete normalized logical path set for per-turn status transitions.
+pub(super) fn aggregate_scope_file_specs(
     cli: &GitCli,
     repo_root: &Path,
     checkpoints: &[StoredTurnCheckpoint],
-) -> Result<Vec<AggregatedFileSpec>, RuntimeError> {
+) -> Result<AggregatedScopeSpecs, RuntimeError> {
     let mut order: Vec<String> = Vec::new();
     let mut map: HashMap<String, AggregatedFileSpec> = HashMap::new();
+    let mut turn_file_paths: HashMap<Uuid, Vec<String>> = HashMap::new();
 
     for cp in checkpoints {
         let (Some(before_commit), Some(after_commit)) =
@@ -177,8 +222,13 @@ fn aggregate_scope_file_specs(
         else {
             continue;
         };
+        let mut seen_in_turn = HashSet::new();
+        let turn_paths = turn_file_paths.entry(cp.turn_id).or_default();
         for file in load_complete_checkpoint_files(cli, repo_root, cp)? {
             let norm_path = normalize_rel_path(&file.path);
+            if seen_in_turn.insert(norm_path.clone()) {
+                turn_paths.push(norm_path.clone());
+            }
             let norm_old = file.old_path.as_deref().map(normalize_rel_path);
             if let Some(existing) = map.get_mut(&norm_path) {
                 existing.additions = existing.additions.saturating_add(file.additions);
@@ -209,12 +259,16 @@ fn aggregate_scope_file_specs(
             }
         }
     }
-    Ok(order.into_iter().filter_map(|p| map.remove(&p)).collect())
+    let specs = order.into_iter().filter_map(|p| map.remove(&p)).collect();
+    Ok(AggregatedScopeSpecs {
+        specs,
+        turn_file_paths,
+    })
 }
 
-/// Returns all attributed `CheckpointFileSummary` items for one checkpoint, falling back to a live
-/// `compute_turn_changes` query if the persisted summary was truncated past 500 items.
-fn load_complete_checkpoint_files(
+/// Returns all attributed `CheckpointFileSummary` items for one checkpoint, falling back to an
+/// unbounded `compute_unbounded_turn_files` query if the persisted summary was truncated past 500 items.
+pub(super) fn load_complete_checkpoint_files(
     cli: &GitCli,
     repo_root: &Path,
     cp: &StoredTurnCheckpoint,
@@ -227,37 +281,17 @@ fn load_complete_checkpoint_files(
     else {
         return Ok(cp.files.clone());
     };
-    let computed = compute_turn_changes(
+    compute_unbounded_turn_files(
         cli,
-        repo_root,
-        before_commit,
-        after_commit,
-        cp.before_head.as_deref(),
-        cp.after_head.as_deref(),
-        None,
-    )?;
-    let mut by_path: HashMap<String, CheckpointFileSummary> = computed
-        .files
-        .into_iter()
-        .map(|f| (f.path.clone(), f))
-        .collect();
-    let out = computed
-        .all_paths
-        .into_iter()
-        .map(|path| {
-            by_path.remove(&path).unwrap_or(CheckpointFileSummary {
-                path,
-                old_path: None,
-                kind: CheckpointFileChangeKind::Modified,
-                additions: 0,
-                deletions: 0,
-                is_binary: false,
-                before_blob: None,
-                after_blob: None,
-            })
-        })
-        .collect();
-    Ok(out)
+        &TurnChangesInput {
+            cwd: repo_root,
+            before_commit,
+            after_commit,
+            before_head: cp.before_head.as_deref(),
+            after_head: cp.after_head.as_deref(),
+            before_captured_at_secs: None,
+        },
+    )
 }
 
 /// Collects every repo-relative path (including rename old paths) attributed to one turn checkpoint.
@@ -316,7 +350,8 @@ fn load_needed_trees(
     Ok(result)
 }
 
-/// Computes repo-filtered Git blob hashes for all existing regular files referenced in `specs`.
+/// Computes repo-filtered Git blob hashes for all existing regular files referenced in `specs`,
+/// including rename source `old_path` entries when present on disk.
 fn batch_hash_candidate_files(
     cli: &GitCli,
     repo_root: &Path,
@@ -326,13 +361,16 @@ fn batch_hash_candidate_files(
     let mut regular_paths = Vec::new();
     let mut seen = HashSet::new();
     for spec in specs {
-        if is_safe_repo_relative_path(&spec.path) && seen.insert(spec.path.clone()) {
-            let abs = repo_root.join(&spec.path);
-            if let Ok(meta) = fs::symlink_metadata(&abs)
-                && !is_symlink_or_reparse_point(&meta)
-                && meta.is_file()
-            {
-                regular_paths.push(spec.path.clone());
+        let candidate_paths = std::iter::once(spec.path.as_str()).chain(spec.old_path.as_deref());
+        for rel_path in candidate_paths {
+            if is_safe_repo_relative_path(rel_path) && seen.insert(rel_path.to_string()) {
+                let abs = repo_root.join(rel_path);
+                if let Ok(meta) = fs::symlink_metadata(&abs)
+                    && !is_symlink_or_reparse_point(&meta)
+                    && meta.is_file()
+                {
+                    regular_paths.push(rel_path.to_string());
+                }
             }
         }
     }
@@ -340,19 +378,16 @@ fn batch_hash_candidate_files(
 }
 
 /// Classifies one aggregated file entry against ref presence, submodules, unsaved buffers, and live disk state.
-#[allow(clippy::too_many_arguments)]
 fn classify_single_spec(
-    cli: &GitCli,
-    repo_root: &Path,
+    ctx: &ClassifyContext<'_>,
     spec: AggregatedFileSpec,
-    missing_commits: &HashSet<String>,
-    tree_cache: &HashMap<String, HashMap<String, TreeEntry>>,
-    unsaved_set: &HashSet<String>,
-    disk_hashes: &HashMap<String, String>,
-    timeout: Duration,
 ) -> PlannedRestoreEntry {
-    let lookup =
-        |commit: &str, path: &str| tree_cache.get(commit).and_then(|t| t.get(path)).cloned();
+    let lookup = |commit: &str, path: &str| {
+        ctx.tree_cache
+            .get(commit)
+            .and_then(|t| t.get(path))
+            .cloned()
+    };
     let before_entry = lookup(&spec.target_before_commit, &spec.path);
     let after_entry = lookup(&spec.expected_after_commit, &spec.path);
     let old_path_before_entry = spec
@@ -364,19 +399,13 @@ fn classify_single_spec(
         .as_deref()
         .and_then(|p| lookup(&spec.expected_after_commit, p));
 
-    let (classification, reason) = compute_file_classification(
-        cli,
-        repo_root,
-        &spec,
-        missing_commits,
-        before_entry.as_ref(),
-        after_entry.as_ref(),
-        old_path_before_entry.as_ref(),
-        old_path_after_entry.as_ref(),
-        unsaved_set,
-        disk_hashes,
-        timeout,
-    );
+    let trees = SpecTreeEntries {
+        before: before_entry.as_ref(),
+        after: after_entry.as_ref(),
+        old_before: old_path_before_entry.as_ref(),
+        old_after: old_path_after_entry.as_ref(),
+    };
+    let (classification, reason) = compute_file_classification(ctx, &spec, &trees);
     PlannedRestoreEntry {
         path: spec.path,
         old_path: spec.old_path,
@@ -395,20 +424,14 @@ fn classify_single_spec(
 }
 
 /// Evaluates the exact `CheckpointRestoreFileClassification` and optional reason tag for one entry.
-#[allow(clippy::too_many_arguments)]
 fn compute_file_classification(
-    cli: &GitCli,
-    repo_root: &Path,
+    ctx: &ClassifyContext<'_>,
     spec: &AggregatedFileSpec,
-    missing_commits: &HashSet<String>,
-    before_entry: Option<&TreeEntry>,
-    after_entry: Option<&TreeEntry>,
-    old_path_before_entry: Option<&TreeEntry>,
-    old_path_after_entry: Option<&TreeEntry>,
-    unsaved_set: &HashSet<String>,
-    disk_hashes: &HashMap<String, String>,
-    timeout: Duration,
-) -> (CheckpointRestoreFileClassification, Option<String>) {
+    trees: &SpecTreeEntries<'_>,
+) -> (
+    CheckpointRestoreFileClassification,
+    Option<CheckpointRestoreFileReason>,
+) {
     if !is_safe_repo_relative_path(&spec.path)
         || spec
             .old_path
@@ -417,64 +440,45 @@ fn compute_file_classification(
     {
         return (
             CheckpointRestoreFileClassification::Unavailable,
-            Some("invalid_path".into()),
+            Some(CheckpointRestoreFileReason::InvalidPath),
         );
     }
-    if missing_commits.contains(&spec.target_before_commit)
-        || missing_commits.contains(&spec.expected_after_commit)
+    if ctx.missing_commits.contains(&spec.target_before_commit)
+        || ctx.missing_commits.contains(&spec.expected_after_commit)
     {
         return (
             CheckpointRestoreFileClassification::Unavailable,
-            Some("checkpoint_ref_missing".into()),
+            Some(CheckpointRestoreFileReason::CheckpointRefMissing),
         );
     }
-    let is_submodule = [
-        before_entry,
-        after_entry,
-        old_path_before_entry,
-        old_path_after_entry,
-    ]
-    .into_iter()
-    .flatten()
-    .any(|entry| entry.mode == "160000");
+    let is_submodule = [trees.before, trees.after, trees.old_before, trees.old_after]
+        .into_iter()
+        .flatten()
+        .any(|entry| entry.mode == "160000");
     if is_submodule {
         return (
             CheckpointRestoreFileClassification::Unavailable,
-            Some("submodule_unsupported".into()),
+            Some(CheckpointRestoreFileReason::SubmoduleUnsupported),
         );
     }
-    if is_path_in_unsaved_set(&spec.path, unsaved_set)
+    if is_path_in_unsaved_set(&spec.path, ctx.unsaved_set)
         || spec
             .old_path
             .as_deref()
-            .is_some_and(|p| is_path_in_unsaved_set(p, unsaved_set))
+            .is_some_and(|p| is_path_in_unsaved_set(p, ctx.unsaved_set))
     {
         return (
             CheckpointRestoreFileClassification::UnsavedInEditor,
-            Some("unsaved_in_editor".into()),
+            Some(CheckpointRestoreFileReason::UnsavedInEditor),
         );
     }
 
-    let primary = inspect_disk_against_expected(
-        cli,
-        repo_root,
-        &spec.path,
-        after_entry,
-        disk_hashes,
-        timeout,
-    );
+    let primary = inspect_disk_against_expected(ctx, &spec.path, trees.after);
     if primary.0 != CheckpointRestoreFileClassification::Safe {
         return primary;
     }
     if let Some(ref old_p) = spec.old_path {
-        let secondary = inspect_disk_against_expected(
-            cli,
-            repo_root,
-            old_p,
-            old_path_after_entry,
-            disk_hashes,
-            timeout,
-        );
+        let secondary = inspect_disk_against_expected(ctx, old_p, trees.old_after);
         if secondary.0 != CheckpointRestoreFileClassification::Safe {
             return secondary;
         }
@@ -484,21 +488,21 @@ fn compute_file_classification(
 
 /// Compares one path's live disk state against its expected `after_commit` tree entry.
 fn inspect_disk_against_expected(
-    cli: &GitCli,
-    repo_root: &Path,
+    ctx: &ClassifyContext<'_>,
     rel_path: &str,
     expected_after: Option<&TreeEntry>,
-    disk_hashes: &HashMap<String, String>,
-    timeout: Duration,
-) -> (CheckpointRestoreFileClassification, Option<String>) {
-    let abs_path = repo_root.join(rel_path);
+) -> (
+    CheckpointRestoreFileClassification,
+    Option<CheckpointRestoreFileReason>,
+) {
+    let abs_path = ctx.repo_root.join(rel_path);
     let meta = match fs::symlink_metadata(&abs_path) {
         Ok(meta) => Some(meta),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => {
             return (
                 CheckpointRestoreFileClassification::Unavailable,
-                Some("unreadable_disk_entry".into()),
+                Some(CheckpointRestoreFileReason::UnreadableDiskEntry),
             );
         }
     };
@@ -508,11 +512,11 @@ fn inspect_disk_against_expected(
             None => (CheckpointRestoreFileClassification::Safe, None),
             Some(m) if m.is_dir() && !is_symlink_or_reparse_point(&m) => (
                 CheckpointRestoreFileClassification::Unavailable,
-                Some("type_incompatible".into()),
+                Some(CheckpointRestoreFileReason::TypeIncompatible),
             ),
             Some(_) => (
                 CheckpointRestoreFileClassification::ExternalModified,
-                Some("recreated_on_disk".into()),
+                Some(CheckpointRestoreFileReason::RecreatedOnDisk),
             ),
         };
     };
@@ -520,20 +524,20 @@ fn inspect_disk_against_expected(
     let Some(meta) = meta else {
         return (
             CheckpointRestoreFileClassification::ExternalModified,
-            Some("deleted_on_disk".into()),
+            Some(CheckpointRestoreFileReason::DeletedOnDisk),
         );
     };
 
     if expected.mode == "120000" {
         let matches = meta.file_type().is_symlink()
-            && hash_symlink_target(cli, repo_root, &abs_path, timeout)
+            && hash_symlink_target(ctx.cli, ctx.repo_root, &abs_path, ctx.timeout)
                 .is_some_and(|oid| oid == expected.blob_oid);
         return if matches {
             (CheckpointRestoreFileClassification::Safe, None)
         } else {
             (
                 CheckpointRestoreFileClassification::ExternalModified,
-                Some("modified_on_disk".into()),
+                Some(CheckpointRestoreFileReason::ModifiedOnDisk),
             )
         };
     }
@@ -541,16 +545,16 @@ fn inspect_disk_against_expected(
     if is_symlink_or_reparse_point(&meta) || meta.is_dir() {
         return (
             CheckpointRestoreFileClassification::Unavailable,
-            Some("type_incompatible".into()),
+            Some(CheckpointRestoreFileReason::TypeIncompatible),
         );
     }
 
-    if disk_hashes.get(rel_path).map(String::as_str) == Some(expected.blob_oid.as_str()) {
+    if ctx.disk_hashes.get(rel_path).map(String::as_str) == Some(expected.blob_oid.as_str()) {
         (CheckpointRestoreFileClassification::Safe, None)
     } else {
         (
             CheckpointRestoreFileClassification::ExternalModified,
-            Some("modified_on_disk".into()),
+            Some(CheckpointRestoreFileReason::ModifiedOnDisk),
         )
     }
 }

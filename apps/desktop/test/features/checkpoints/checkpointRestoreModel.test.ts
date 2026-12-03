@@ -282,7 +282,7 @@ describe("checkpointRestoreModel grouping, selection, and confirmation gates", (
 
     const fileReasonCases: Array<{
       classification: CheckpointRestorePreviewFile["classification"];
-      reason: string | null;
+      reason: CheckpointRestorePreviewFile["reason"];
     }> = [
       { classification: "external_modified", reason: "modified_on_disk" },
       { classification: "external_modified", reason: "deleted_on_disk" },
@@ -293,7 +293,7 @@ describe("checkpointRestoreModel grouping, selection, and confirmation gates", (
       { classification: "unavailable", reason: "submodule_unsupported" },
       { classification: "unavailable", reason: "unreadable_disk_entry" },
       { classification: "unavailable", reason: "type_incompatible" },
-      { classification: "unavailable", reason: "unknown_future_reason" },
+      { classification: "unavailable", reason: null },
     ];
     for (const item of fileReasonCases) {
       const key = getRestoreFileReasonKey(item.classification, item.reason);

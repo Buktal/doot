@@ -9,7 +9,7 @@ use std::{
 
 use pamu_provider_api::{
     PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand, ProviderSettings,
-    SessionContext, TurnInput,
+    SessionContext, TurnInput, WorkspaceBinding,
 };
 use tokio::{
     sync::{Mutex, broadcast, mpsc, watch},
@@ -689,7 +689,13 @@ async fn finish_promoted_turn_dispatch(
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let captured_before = if resolved.is_ok()
+    let is_local_workspace = resolved.as_ref().ok().is_some_and(|settings| {
+        inner
+            .providers
+            .get(settings.provider.as_str())
+            .is_some_and(|provider| provider.workspace_binding(settings) == WorkspaceBinding::Local)
+    });
+    let captured_before = if is_local_workspace
         && next.input.permission_mode.requires_write_lease()
         && record.provider.server_url.is_none()
         && let Some(hook) = checkpoint_hook.as_ref()

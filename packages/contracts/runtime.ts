@@ -73,6 +73,11 @@ export type CheckpointRestoreBlockedReason = "turn_active" | "turn_queued" | "pe
 export type CheckpointRestoreFileClassification = "safe" | "external_modified" | "unsaved_in_editor" | "unavailable";
 
 /**
+ * Structured reason explaining why a previewed checkpoint file has a conflict or is unavailable.
+ */
+export type CheckpointRestoreFileReason = "modified_on_disk" | "deleted_on_disk" | "recreated_on_disk" | "unsaved_in_editor" | "invalid_path" | "checkpoint_ref_missing" | "submodule_unsupported" | "unreadable_disk_entry" | "type_incompatible";
+
+/**
  * Pre-flight classification preview returned by `agent_preview_checkpoint_restore`.
  */
 export type CheckpointRestorePreview = { threadId: string, turnId: string, scope: CheckpointRestoreScope, executionRoot: string, includedTurnIds: Array<string>, files: Array<CheckpointRestorePreviewFile>, safeCount: number, externalModifiedCount: number, unsavedInEditorCount: number, unavailableCount: number, canApply: boolean, blockedReason: CheckpointRestoreBlockedReason | null, };
@@ -80,7 +85,7 @@ export type CheckpointRestorePreview = { threadId: string, turnId: string, scope
 /**
  * Per-file restore preview row carrying classification, default selection, and optional unavailability reason.
  */
-export type CheckpointRestorePreviewFile = { path: string, oldPath: string | null, kind: CheckpointFileChangeKind, classification: CheckpointRestoreFileClassification, defaultSelected: boolean, additions: number, deletions: number, isBinary: boolean, reason: string | null, sourceTurnId: string, };
+export type CheckpointRestorePreviewFile = { path: string, oldPath: string | null, kind: CheckpointFileChangeKind, classification: CheckpointRestoreFileClassification, defaultSelected: boolean, additions: number, deletions: number, isBinary: boolean, reason: CheckpointRestoreFileReason | null, sourceTurnId: string, };
 
 /**
  * Scope of paths considered when previewing or executing a checkpoint restore.

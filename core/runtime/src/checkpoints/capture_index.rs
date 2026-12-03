@@ -11,7 +11,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::git::cli::DEFAULT_GIT_METADATA_MAX_BYTES;
+use crate::{git::cli::DEFAULT_GIT_METADATA_MAX_BYTES, workspace::normalize_identity_key};
 
 use super::{
     git_exec::{CheckpointGitCall, CheckpointGitRunner, index_isolation_args},
@@ -376,6 +376,34 @@ pub(crate) fn remove_capture_indexes_for_scopes(git_common_dir: &Path, scopes: &
         let name_str = name.to_string_lossy();
         if prefixes.iter().any(|prefix| name_str.starts_with(prefix)) {
             let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Removes every cached scratch index directory targeting `cwd` (matched by suffix or `meta.json`).
+pub(crate) fn remove_capture_indexes_for_cwd(git_common_dir: &Path, cwd: &Path) {
+    let root = store_root(git_common_dir);
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    let cwd_str = cwd.to_string_lossy();
+    let cwd_suffix = format!("-{}", fnv1a_hex(&cwd_str));
+    let target_key = normalize_identity_key(&cwd_str);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let matches_suffix = name_str.ends_with(&cwd_suffix);
+        let matches_meta = !matches_suffix
+            && fs::read_to_string(path.join("meta.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<CaptureIndexMeta>(&raw).ok())
+                .is_some_and(|meta| normalize_identity_key(&meta.cwd) == target_key);
+        if matches_suffix || matches_meta {
+            let _ = fs::remove_dir_all(path);
         }
     }
 }

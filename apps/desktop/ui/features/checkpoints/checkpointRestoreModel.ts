@@ -9,6 +9,7 @@ import type {
   CheckpointFileChangeKind,
   CheckpointRestoreBlockedReason,
   CheckpointRestoreFileClassification,
+  CheckpointRestoreFileReason,
   CheckpointRestorePreview,
   CheckpointRestorePreviewFile,
   CommandFailureCode,
@@ -50,7 +51,9 @@ const BLOCKED_REASON_KEYS: Readonly<
   interrupted_restore_pending: "checkpoints.disabledInterruptedRestorePending",
 };
 
-const FILE_REASON_KEYS: Readonly<Record<string, TranslationKey>> = {
+const FILE_REASON_KEYS: Readonly<
+  Record<CheckpointRestoreFileReason, TranslationKey>
+> = {
   modified_on_disk: "checkpoints.restoreReasonModifiedOnDisk",
   deleted_on_disk: "checkpoints.restoreReasonDeletedOnDisk",
   recreated_on_disk: "checkpoints.restoreReasonRecreatedOnDisk",
@@ -232,13 +235,13 @@ export function getRestoreActionBadge(
   }
 }
 
-// Maps a backend per-file classification and reason tag to a localized explanation key, or null for `safe` files.
+// Maps a backend per-file classification and reason enum to a localized explanation key, or null for `safe` files.
 export function getRestoreFileReasonKey(
   classification: CheckpointRestoreFileClassification,
-  reason: string | null,
+  reason: CheckpointRestoreFileReason | null,
 ): TranslationKey | null {
   if (classification === "safe") return null;
-  if (reason && reason in FILE_REASON_KEYS) {
+  if (reason) {
     return FILE_REASON_KEYS[reason];
   }
   if (classification === "unsaved_in_editor") {
@@ -275,6 +278,14 @@ export function hasLaterRestorableCheckpoint(
     }
   }
   return false;
+}
+
+// Formats a structured checkpoint failure message with an optional localized Pamu Error ID suffix.
+export function formatCheckpointErrorWithId(
+  message: string,
+  errorIdSuffix: string | null,
+): string {
+  return errorIdSuffix ? `${message} (${errorIdSuffix})` : message;
 }
 
 // Parses a checkpoint preview/restore/rollback error into localized copy, optional Pamu Error ID, and TOCTOU flag.

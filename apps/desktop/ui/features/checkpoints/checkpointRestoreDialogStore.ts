@@ -241,7 +241,8 @@ export function createCheckpointRestoreDialogStore(
           diffGen !== activeDiffGen ||
           !get().open ||
           get().expandedDiffPath !== path ||
-          get().inlineDiffMode !== mode
+          get().inlineDiffMode !== mode ||
+          get().request?.scope !== request.scope
         ) {
           return;
         }

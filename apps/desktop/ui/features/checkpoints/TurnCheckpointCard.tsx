@@ -26,14 +26,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import {
-  CheckpointDiffDialog,
-  type CheckpointDiffFetcher,
-} from "./CheckpointDiffDialog";
+import { CheckpointDiffDialog } from "./CheckpointDiffDialog";
 import {
   type CheckpointRestoreContext,
   getCheckpointFileKindBadge,
   isCheckpointCardVisible,
+  resolveCheckpointEmptyDetail,
   resolveCheckpointRestoreAvailability,
   resolveCheckpointStatusBadge,
   splitCheckpointPath,
@@ -53,8 +51,6 @@ export interface TurnCheckpointCardProps {
   defaultOpen?: boolean;
   /** Optional override invoked when the user clicks Restore (defaults to opening `checkpointRestoreDialogStore`). */
   onRequestRestore?: (checkpoint: TurnCheckpointSummary) => void;
-  /** Optional injectable diff fetcher forwarded to `<CheckpointDiffDialog>` for isolated tests. */
-  fetchDiff?: CheckpointDiffFetcher;
 }
 
 // Renders the trailing kind letter, tabular line counts, and Review button for one changed file row.
@@ -268,13 +264,7 @@ function CheckpointExpandedBody({
   const pruned = checkpoint.status === "pruned";
 
   if (checkpoint.files.length === 0) {
-    const detailText =
-      checkpoint.errorMessage?.trim() ||
-      (checkpoint.status === "skipped_timeout"
-        ? t("checkpoints.skippedTimeoutDetail")
-        : checkpoint.status === "error"
-          ? t("checkpoints.captureErrorDetail")
-          : t("checkpoints.noFilesDetail"));
+    const detailText = resolveCheckpointEmptyDetail(checkpoint, t);
 
     return (
       <div
@@ -389,7 +379,6 @@ export function TurnCheckpointCard({
   restoreContext,
   defaultOpen = false,
   onRequestRestore,
-  fetchDiff,
 }: TurnCheckpointCardProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
@@ -473,7 +462,6 @@ export function TurnCheckpointCard({
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setReviewFile(null);
         }}
-        fetchDiff={fetchDiff}
       />
     </>
   );

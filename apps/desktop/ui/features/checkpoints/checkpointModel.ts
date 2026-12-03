@@ -22,9 +22,7 @@ import {
   resolveCodeViewTokenizeMaxLength,
 } from "@/components/code-view/codeViewModel";
 import type { StatusBadgeTone } from "@/components/StatusBadge";
-import type { TranslationKey } from "@/i18n";
-
-export { createCheckpointRestoreDialogStore } from "./checkpointRestoreDialogStore";
+import { isTranslationKey, type TranslationKey } from "@/i18n";
 
 export interface CheckpointStatusBadgeMeta {
   labelKey: TranslationKey;
@@ -128,6 +126,43 @@ const DISABLED_TOOLTIP_KEYS: Readonly<
   turn_active: "checkpoints.disabledTurnActive",
   write_lease_busy: "checkpoints.disabledWriteLeaseBusy",
 };
+
+const CAPTURE_ERROR_CODE_KEYS: Readonly<Record<string, TranslationKey>> = {
+  checkpoint_baseline_timeout: "checkpoints.skippedTimeoutDetail",
+  checkpoint_baseline_timeout_backoff:
+    "checkpoints.skippedTimeoutBackoffDetail",
+  checkpoint_capture_interrupted: "checkpoints.captureInterruptedDetail",
+};
+
+// Resolves localized empty-body diagnostic text for a checkpoint card, prioritizing `errorCode` and `status`
+// before falling back to raw `errorMessage` so backend summaries never leak Chinese into `en-US`.
+export function resolveCheckpointEmptyDetail(
+  checkpoint: Pick<
+    TurnCheckpointSummary,
+    "status" | "errorCode" | "errorMessage"
+  >,
+  t: (key: TranslationKey) => string,
+): string {
+  const code = checkpoint.errorCode?.trim();
+  if (code) {
+    const mappedKey = CAPTURE_ERROR_CODE_KEYS[code];
+    if (mappedKey) return t(mappedKey);
+    const commandCodeKey = `errors.codes.${code}`;
+    if (isTranslationKey(commandCodeKey)) {
+      return t(commandCodeKey);
+    }
+  }
+  if (checkpoint.status === "skipped_timeout") {
+    return t("checkpoints.skippedTimeoutDetail");
+  }
+  if (checkpoint.status === "error") {
+    if (!code && checkpoint.errorMessage?.trim()) {
+      return checkpoint.errorMessage.trim();
+    }
+    return t("checkpoints.captureErrorDetail");
+  }
+  return t("checkpoints.noFilesDetail");
+}
 
 // Returns whether a turn should render the turn-end checkpoint summary card without noise.
 export function isCheckpointCardVisible(

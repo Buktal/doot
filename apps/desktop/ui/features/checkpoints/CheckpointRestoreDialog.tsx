@@ -40,6 +40,7 @@ import {
 } from "./checkpointRestoreDialogStore";
 import {
   canSubmitCheckpointRestore,
+  formatCheckpointErrorWithId,
   getRestoreBlockedReasonKey,
   getSelectedConflictPaths,
   groupCheckpointRestoreFiles,
@@ -73,14 +74,6 @@ export interface CheckpointRestoreDialogBodyProps {
   onRetryInlineDiff: () => void;
   onSubmit: () => void;
   onCancel: () => void;
-}
-
-// Formats a structured checkpoint error with an optional localized Pamu Error ID suffix.
-function formatErrorWithId(
-  message: string,
-  errorIdSuffix: string | null,
-): string {
-  return errorIdSuffix ? `${message} (${errorIdSuffix})` : message;
 }
 
 // Renders the dialog header with title, description, and optional `turn` / `cumulative` scope switcher.
@@ -342,7 +335,7 @@ function RestoreDialogAlerts({
           icon={<AlertCircle />}
           data-testid="checkpoint-restore-submit-error"
           title={t("checkpoints.restoreErrorTitle")}
-          description={formatErrorWithId(
+          description={formatCheckpointErrorWithId(
             submitError.message,
             submitErrorIdText,
           )}
@@ -464,7 +457,10 @@ function RestoreDialogPreviewContent(props: {
         icon={<AlertCircle />}
         data-testid="checkpoint-restore-preview-error"
         title={t("checkpoints.restorePreviewErrorTitle")}
-        description={formatErrorWithId(props.previewError.message, errorIdText)}
+        description={formatCheckpointErrorWithId(
+          props.previewError.message,
+          errorIdText,
+        )}
         action={
           <Button
             type="button"

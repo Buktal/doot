@@ -27,6 +27,7 @@ import {
   checkpointRestoreDialogStore,
 } from "./checkpointRestoreDialogStore";
 import {
+  formatCheckpointErrorWithId,
   type ParsedCheckpointError,
   parseCheckpointError,
 } from "./checkpointRestoreModel";
@@ -119,14 +120,6 @@ export async function executeInterruptedRestoreDismiss(
   }
 }
 
-// Formats an interrupted-restore failure message with an optional localized Pamu Error ID suffix.
-function formatActionError(
-  message: string,
-  errorIdSuffix: string | null,
-): string {
-  return errorIdSuffix ? `${message} (${errorIdSuffix})` : message;
-}
-
 // Renders compact monospace path chips plus an overflow count for the interrupted transaction's files.
 function InterruptedRestorePathPreview({
   paths,
@@ -149,7 +142,7 @@ function InterruptedRestorePathPreview({
         </span>
       ))}
       {remainingCount > 0 && (
-        <span className="text-ui-xs text-muted-foreground tabular-nums">
+        <span className="text-ui-xs text-warning-surface-foreground tabular-nums">
           {i18n.language.startsWith("zh")
             ? t("checkpoints.interruptedBannerMoreFiles", {
                 count: paths.length,
@@ -241,17 +234,19 @@ export function InterruptedRestoreBannerView({
     >
       <div className="flex flex-col gap-3 rounded-xl border border-warning bg-warning-surface px-4 py-3 text-warning-surface-foreground">
         <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-surface-foreground" />
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <h3 className="text-ui-control font-medium text-foreground">
+            <h3 className="text-ui-control font-medium text-warning-surface-foreground">
               {t("checkpoints.interruptedBannerTitle")}
             </h3>
-            <p className="text-ui-sm text-muted-foreground">{description}</p>
+            <p className="text-ui-sm text-warning-surface-foreground">
+              {description}
+            </p>
             <InterruptedRestorePathPreview paths={restore.selectedPaths} />
             {!restore.preRestoreRefAvailable && (
               <p
                 data-testid="interrupted-restore-pre-ref-unavailable"
-                className="text-ui-xs text-warning"
+                className="text-ui-xs font-medium text-warning-surface-foreground"
               >
                 {t("checkpoints.interruptedBannerPreRestoreUnavailable")}
               </p>
@@ -274,7 +269,7 @@ export function InterruptedRestoreBannerView({
             tone="destructive"
             icon={<AlertCircle />}
             title={t("checkpoints.interruptedActionErrorTitle")}
-            description={formatActionError(
+            description={formatCheckpointErrorWithId(
               error.message,
               error.errorId
                 ? t("checkpoints.restoreErrorIdLabel", {

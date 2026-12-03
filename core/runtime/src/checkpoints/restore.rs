@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     error::{CheckpointError, GitError},
+    git::ExternalWriteLeaseGuard,
     storage::StoredCheckpointRestoreTx,
     support::now_epoch_millis,
     workspace::{identity_key_for_stored_path, normalize_identity_key},
@@ -25,7 +26,7 @@ use super::{
         CaptureOutcome, CaptureSnapshotRequest, CapturedSnapshot, capture_checkpoint_snapshot,
     },
     preview::ComputedRestorePlan,
-    service::{ActiveRestoreEntry, CheckpointService},
+    service::{ActiveRestoreEntry, ActiveRestoreGuard, CheckpointService},
     types::{
         CheckpointRestoreFileClassification, CheckpointRestoreTxStatus, CheckpointStatus,
         InterruptedCheckpointRestore, RestoreCheckpointRequest, RestoreCheckpointResult,
@@ -62,26 +63,20 @@ impl CheckpointService {
             return Err(RuntimeError::Checkpoint(CheckpointError::RestoreBlocked));
         }
         let exec_str = execution_root.to_string_lossy().into_owned();
-        let (_, lease_key, _) = identity_key_for_stored_path(&exec_str);
-
         let tx_id = Uuid::new_v4();
-        // Enter synchronous WorktreeRemovalGate BEFORE registering active restore and write lease.
-        let removal_guard = self.inner.removal_gate.enter_operation(&execution_root)?;
-        let _active_guard = self.inner.active_restores.try_begin(ActiveRestoreEntry {
-            tx_id,
-            thread_id: request.thread_id,
-            target_turn_id: request.turn_id,
-            execution_root: exec_str.clone(),
-            execution_root_key: normalize_identity_key(&exec_str),
-            selected_file_count: selected_normalized.len() as u32,
-        })?;
-        let lease_guard = self
-            .inner
-            .write_lease_gate
-            .try_acquire(lease_key)
-            .await
-            .map_err(map_write_lease_error)?;
-        drop(removal_guard);
+        let (_active_guard, lease_guard) = self
+            .acquire_restore_guards(
+                &execution_root,
+                ActiveRestoreEntry {
+                    tx_id,
+                    thread_id: request.thread_id,
+                    target_turn_id: request.turn_id,
+                    execution_root: exec_str.clone(),
+                    execution_root_key: normalize_identity_key(&exec_str),
+                    selected_file_count: selected_normalized.len() as u32,
+                },
+            )
+            .await?;
 
         let result = self
             .execute_restore_under_lease(tx_id, &request, &selected_normalized, &execution_root)
@@ -120,23 +115,19 @@ impl CheckpointService {
             ));
         }
 
-        let (_, lease_key, _) = identity_key_for_stored_path(&tx.execution_root);
-        let removal_guard = self.inner.removal_gate.enter_operation(&execution_root)?;
-        let _active_guard = self.inner.active_restores.try_begin(ActiveRestoreEntry {
-            tx_id,
-            thread_id,
-            target_turn_id: tx.target_turn_id,
-            execution_root: tx.execution_root.clone(),
-            execution_root_key: normalize_identity_key(&tx.execution_root),
-            selected_file_count: tx.selected_paths.len() as u32,
-        })?;
-        let lease_guard = self
-            .inner
-            .write_lease_gate
-            .try_acquire(lease_key)
-            .await
-            .map_err(map_write_lease_error)?;
-        drop(removal_guard);
+        let (_active_guard, lease_guard) = self
+            .acquire_restore_guards(
+                &execution_root,
+                ActiveRestoreEntry {
+                    tx_id,
+                    thread_id,
+                    target_turn_id: tx.target_turn_id,
+                    execution_root: tx.execution_root.clone(),
+                    execution_root_key: normalize_identity_key(&tx.execution_root),
+                    selected_file_count: tx.selected_paths.len() as u32,
+                },
+            )
+            .await?;
 
         let result = self
             .execute_interrupted_rollback_under_lease(&tx, &repo_root, &execution_root)
@@ -166,13 +157,50 @@ impl CheckpointService {
                 .await;
         }
 
-        let finished_at = now_epoch_millis();
+        self.settle_interrupted_tx_and_broadcast(
+            thread_id,
+            tx_id,
+            CheckpointRestoreTxStatus::Dismissed,
+            now_epoch_millis(),
+        )
+        .await
+    }
+
+    /// Acquires `WorktreeRemovalGate` transiently, registers the active restore barrier, and
+    /// acquires the exclusive external write lease on `execution_root` in canonical lock order.
+    async fn acquire_restore_guards(
+        &self,
+        execution_root: &Path,
+        entry: ActiveRestoreEntry,
+    ) -> Result<(ActiveRestoreGuard, ExternalWriteLeaseGuard), RuntimeError> {
+        let (_, lease_key, _) = identity_key_for_stored_path(&entry.execution_root);
+        // Enter synchronous WorktreeRemovalGate BEFORE registering active restore and write lease.
+        let removal_guard = self.inner.removal_gate.enter_operation(execution_root)?;
+        let active_guard = self.inner.active_restores.try_begin(entry)?;
+        let lease_guard = self
+            .inner
+            .write_lease_gate
+            .try_acquire(lease_key)
+            .await
+            .map_err(map_write_lease_error)?;
+        drop(removal_guard);
+        Ok((active_guard, lease_guard))
+    }
+
+    /// Marks an interrupted restore transaction terminal and broadcasts the next pending summary (if any).
+    async fn settle_interrupted_tx_and_broadcast(
+        &self,
+        thread_id: Uuid,
+        tx_id: Uuid,
+        status: CheckpointRestoreTxStatus,
+        finished_at: i64,
+    ) -> Result<(), RuntimeError> {
         self.inner
             .runtime
             .update_checkpoint_restore_tx_status(
                 thread_id,
                 tx_id,
-                CheckpointRestoreTxStatus::Dismissed,
+                status,
                 None,
                 None,
                 Some(finished_at),
@@ -185,7 +213,7 @@ impl CheckpointService {
             .update_checkpoint_restore_tx_status(
                 thread_id,
                 tx_id,
-                CheckpointRestoreTxStatus::Dismissed,
+                status,
                 None,
                 None,
                 Some(finished_at),
@@ -312,31 +340,13 @@ impl CheckpointService {
         .await?;
 
         let finished_at = now_epoch_millis();
-        self.inner
-            .runtime
-            .update_checkpoint_restore_tx_status(
-                tx.thread_id,
-                tx.id,
-                CheckpointRestoreTxStatus::RolledBack,
-                None,
-                None,
-                Some(finished_at),
-                None,
-            )
-            .await?;
-        let next = self.load_next_interrupted_summary(tx.thread_id).await?;
-        self.inner
-            .runtime
-            .update_checkpoint_restore_tx_status(
-                tx.thread_id,
-                tx.id,
-                CheckpointRestoreTxStatus::RolledBack,
-                None,
-                None,
-                Some(finished_at),
-                Some(next),
-            )
-            .await?;
+        self.settle_interrupted_tx_and_broadcast(
+            tx.thread_id,
+            tx.id,
+            CheckpointRestoreTxStatus::RolledBack,
+            finished_at,
+        )
+        .await?;
 
         Ok(RollbackInterruptedRestoreResult {
             tx_id: tx.id,
@@ -449,24 +459,27 @@ impl CheckpointService {
             .map(String::as_str)
             .collect();
         for cp in &plan.included_checkpoints {
-            let cp_paths: Vec<String> = cp
-                .files
-                .iter()
-                .map(|f| normalize_rel_path(&f.path))
-                .collect();
-            let touched_any = cp_paths.iter().any(|p| selected_set.contains(p.as_str()))
-                || plan.entries.iter().any(|e| {
-                    e.source_turn_id == cp.turn_id && selected_set.contains(e.path.as_str())
-                });
-            if !touched_any && cp.turn_id != request.turn_id {
+            let fallback_paths: Vec<String>;
+            let turn_paths: &[String] = match plan.turn_file_paths.get(&cp.turn_id) {
+                Some(paths) => paths.as_slice(),
+                None => {
+                    fallback_paths = cp
+                        .files
+                        .iter()
+                        .map(|f| normalize_rel_path(&f.path))
+                        .collect();
+                    fallback_paths.as_slice()
+                }
+            };
+            let touched_any = turn_paths.iter().any(|p| selected_set.contains(p.as_str()));
+            if !touched_any {
                 continue;
             }
-            // When `skipped_logical_paths` is empty, every path in `plan.entries` (including
-            // paths beyond the 500-item persisted summary cap) was restored.
-            let all_covered = ops.skipped_logical_paths.is_empty()
-                || ((cp.total_files as usize) <= cp_paths.len()
-                    && cp_paths.iter().all(|p| selected_set.contains(p.as_str())));
-            let next_status = if all_covered && ops.skipped_logical_paths.is_empty() {
+            // Compute each turn's status strictly from its own complete file set coverage,
+            // so skipping a file in a later turn never downgrades a 100%-restored earlier turn.
+            let all_covered = !turn_paths.is_empty()
+                && turn_paths.iter().all(|p| selected_set.contains(p.as_str()));
+            let next_status = if all_covered {
                 CheckpointStatus::Restored
             } else {
                 CheckpointStatus::PartiallyRestored
