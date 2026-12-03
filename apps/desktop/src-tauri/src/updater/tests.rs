@@ -634,6 +634,41 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
     assert_eq!(hooks.settle_calls.load(Ordering::SeqCst), 0);
     assert_eq!(transport.install_calls.load(Ordering::SeqCst), 0);
 
+    // Zero active turns + zero worktree creations + in-flight checkpoint restore MUST gate update install.
+    let active_restore = pamu_agent_runtime::checkpoints::ActiveCheckpointRestoreSummary {
+        tx_id: Uuid::new_v4(),
+        thread_id: Uuid::new_v4(),
+        thread_title: Some("Checkpoint restore".into()),
+        target_turn_id: Uuid::new_v4(),
+        execution_root: r"D:\Project\Pamu".into(),
+        selected_file_count: 2,
+    };
+    *hooks.exit_summary.lock().unwrap() = RuntimeExitSummary {
+        shutting_down: false,
+        active_turns: Vec::new(),
+        pending_interactions: Vec::new(),
+        unsaved_files: Vec::new(),
+        active_worktree_creations: Vec::new(),
+        active_checkpoint_restores: vec![active_restore.clone()],
+    };
+    let cp_gated = service.install_update_and_restart(false).await;
+    match cp_gated {
+        DesktopUpdateInstallOutcome::NeedsConfirmation {
+            active_turns,
+            pending_approvals,
+            unsaved_files,
+            summary,
+        } => {
+            assert_eq!(active_turns, 0);
+            assert_eq!(pending_approvals, 0);
+            assert_eq!(unsaved_files, 0);
+            assert_eq!(summary.active_checkpoint_restores, vec![active_restore]);
+        }
+        other => panic!("expected NeedsConfirmation for active checkpoint restore, got {other:?}"),
+    }
+    assert_eq!(hooks.settle_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(transport.install_calls.load(Ordering::SeqCst), 0);
+
     // Confirmed install MUST run safe-exit settlement hook before invoking installer.
     let started = service.install_update_and_restart(true).await;
     match started {

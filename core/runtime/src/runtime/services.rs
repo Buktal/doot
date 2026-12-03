@@ -1,6 +1,6 @@
 //! Composition root initializing `AgentRuntime` alongside its sibling deep-module services
 //! (`TerminalManager`, `GitService`, `WorkspaceFilesService`, `AttachmentService`,
-//! `ManagedWorktreeService`) from one open.
+//! `ManagedWorktreeService`, `CheckpointService`) from one open.
 
 use std::{path::Path, sync::Arc};
 
@@ -9,6 +9,7 @@ use pamu_provider_api::{ProviderAdapter, ProviderInstanceResolver};
 use crate::{
     RuntimeError,
     attachments::AttachmentService,
+    checkpoints::{CheckpointPolicy, CheckpointService},
     git::{GitBinaryPolicy, GitService},
     terminal::{TerminalManager, TerminalPolicy},
     workspace_files::WorkspaceFilesService,
@@ -24,12 +25,13 @@ pub struct RuntimeServicesOptions {
     pub git_binary: GitBinaryPolicy,
     pub terminal: TerminalPolicy,
     pub worktree: WorktreePolicy,
+    pub checkpoint: CheckpointPolicy,
 }
 
 /// Sibling handles opened together from a single SQLite store.
 /// `AgentRuntime` owns conversation core while terminal, Git, workspace files, attachment staging,
-/// and managed worktrees operate as independent sibling modules sharing registered workspace roots
-/// and coordinated lifecycle hooks.
+/// managed worktrees, and workspace checkpoints operate as independent sibling modules sharing
+/// registered workspace roots and coordinated lifecycle hooks.
 #[derive(Clone)]
 pub struct RuntimeServices {
     pub runtime: AgentRuntime,
@@ -38,6 +40,7 @@ pub struct RuntimeServices {
     pub workspace_files: WorkspaceFilesService,
     pub attachments: AttachmentService,
     pub worktrees: ManagedWorktreeService,
+    pub checkpoints: CheckpointService,
 }
 
 impl RuntimeServices {
@@ -134,6 +137,13 @@ impl RuntimeServices {
             options.git_binary,
             runtime.clone(),
             terminals.clone(),
+            Arc::clone(&removal_gate),
+        );
+        let checkpoints = CheckpointService::new(
+            options.checkpoint,
+            options.git_binary,
+            runtime.clone(),
+            runtime.git_write_lease_gate(),
             removal_gate,
         );
 
@@ -148,12 +158,15 @@ impl RuntimeServices {
         }));
 
         runtime.set_worktree_exit_provider(worktrees.weak_exit_summary_provider());
+        runtime.set_checkpoint_exit_provider(checkpoints.weak_exit_summary_provider());
+        runtime.set_checkpoint_lifecycle_hook(checkpoints.weak_lifecycle_hook());
 
         let clear_watches = workspace_files.weak_shutdown_callback();
         runtime.register_shutdown_hook(Arc::new(move || {
             clear_watches();
             Box::pin(async {})
         }));
+        runtime.register_shutdown_hook(Arc::new(checkpoints.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(worktrees.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(git.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(terminals.weak_shutdown_callback()));
@@ -166,6 +179,7 @@ impl RuntimeServices {
             workspace_files,
             attachments,
             worktrees,
+            checkpoints,
         }
     }
 }

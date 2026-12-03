@@ -123,8 +123,6 @@ const TURN_CHECKPOINT_COLUMNS: &str = "turn_id, thread_id, workspace_id, executi
 /// Shared column list for `checkpoint_restore_txs` queries.
 const RESTORE_TX_COLUMNS: &str = "id, thread_id, target_turn_id, scope, execution_root, repo_root, pre_restore_ref, pre_restore_commit, selected_paths_json, status, error_code, error_message, started_at, finished_at";
 
-// Persistence methods consumed by CheckpointService runtime orchestration (Ticket #106).
-#[allow(dead_code)]
 impl Store {
     /// Inserts or replaces one turn checkpoint record in `turn_checkpoints`.
     pub fn upsert_turn_checkpoint(

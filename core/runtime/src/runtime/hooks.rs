@@ -2,24 +2,31 @@
 //! `GitWriteLeaseGate`, `AttachmentWriteGate`) and coordinated lifecycle hooks (`shutdown`,
 //! `workspace_removed`) without coupling `AgentRuntime` to concrete sibling subsystem types.
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 
 use uuid::Uuid;
 
 use crate::{
     RuntimeError,
     attachments::{AttachmentGateFuture, AttachmentManager, AttachmentWriteGate},
+    checkpoints::{
+        ActiveCheckpointRestoreSummary, CheckpointRestoreTxStatus, CheckpointStatus,
+        InterruptedCheckpointRestore, TurnCheckpointSummary,
+    },
     git::{
         ExternalLeaseReleaser, ExternalWriteLeaseGuard, GitWriteLeaseGate, LeaseAcquireFuture,
         LeaseBoolFuture, LeaseCheckFuture, LeaseReleaseFuture,
     },
+    model::{ThreadChange, TurnStatus},
+    storage::{StoredCheckpointRef, StoredCheckpointRestoreTx, StoredTurnCheckpoint},
+    support::now_epoch_millis,
     workspace::{
         ExecutionRoot, ExecutionRootFuture, WorkspaceRootFuture, WorkspaceRootResolver,
         WorkspaceRoots, resolve_validated_execution_root,
     },
 };
 
-use super::{AgentRuntime, state::RuntimeInner};
+use super::{AgentRuntime, state::RuntimeInner, write_lease::lease_key_for_thread};
 
 /// Boxed async shutdown hook registered by a sibling service.
 pub(super) type ShutdownHook =
@@ -326,4 +333,330 @@ impl AgentRuntime {
             hook(workspace_id).await;
         }
     }
+
+    /// Installs the weak provider supplying active checkpoint restore summaries to `exit_summary()`.
+    pub(crate) fn set_checkpoint_exit_provider(
+        &self,
+        provider: Arc<dyn CheckpointExitSummaryProvider>,
+    ) {
+        *self
+            .inner
+            .checkpoint_exit_provider
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(provider);
+    }
+
+    /// Installs the weak checkpoint lifecycle hook invoked at turn boundaries and thread/workspace deletions.
+    pub(crate) fn set_checkpoint_lifecycle_hook(&self, hook: Arc<dyn CheckpointLifecycleHook>) {
+        *self
+            .inner
+            .checkpoint_hook
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(hook);
+    }
+
+    /// Clones the currently installed checkpoint lifecycle hook, if any.
+    pub(in crate::runtime) fn checkpoint_lifecycle_hook(
+        &self,
+    ) -> Option<Arc<dyn CheckpointLifecycleHook>> {
+        self.inner
+            .checkpoint_hook
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Persists one `turn_checkpoints` record and broadcasts `ThreadChange::TurnCheckpointUpdated`.
+    pub(crate) async fn upsert_turn_checkpoint_and_broadcast(
+        &self,
+        record: &StoredTurnCheckpoint,
+        broadcast: bool,
+    ) -> Result<(), RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        if state.deleting_threads.contains(&record.thread_id) {
+            return Ok(());
+        }
+        state.store.upsert_turn_checkpoint(record)?;
+        if broadcast {
+            let summary = record.to_summary();
+            let seq = state.broadcast_change(
+                record.thread_id,
+                ThreadChange::TurnCheckpointUpdated {
+                    turn_id: record.turn_id,
+                    checkpoint: Some(Box::new(summary)),
+                },
+            )?;
+            let _ = state
+                .store
+                .persist_seq_only(record.thread_id, seq, now_epoch_millis());
+        }
+        Ok(())
+    }
+
+    /// Updates one turn checkpoint's status and broadcasts `ThreadChange::TurnCheckpointUpdated`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn update_turn_checkpoint_status_and_broadcast(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        status: CheckpointStatus,
+        restored_at: Option<i64>,
+        error_code: Option<&str>,
+        error_message: Option<&str>,
+        updated_at: i64,
+    ) -> Result<Option<TurnCheckpointSummary>, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        if state.deleting_threads.contains(&thread_id) {
+            return Ok(None);
+        }
+        let changed = state.store.update_turn_checkpoint_status(
+            thread_id,
+            turn_id,
+            status,
+            restored_at,
+            error_code,
+            error_message,
+            updated_at,
+        )?;
+        if !changed {
+            return Ok(None);
+        }
+        let summary = state
+            .store
+            .turn_checkpoint(thread_id, turn_id)?
+            .map(|row| row.to_summary());
+        if let Some(ref cp) = summary {
+            let seq = state.broadcast_change(
+                thread_id,
+                ThreadChange::TurnCheckpointUpdated {
+                    turn_id,
+                    checkpoint: Some(Box::new(cp.clone())),
+                },
+            )?;
+            let _ = state
+                .store
+                .persist_seq_only(thread_id, seq, now_epoch_millis());
+        }
+        Ok(summary)
+    }
+
+    /// Loads one persisted turn checkpoint record by `(thread_id, turn_id)`.
+    pub(crate) async fn turn_checkpoint(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+    ) -> Result<Option<StoredTurnCheckpoint>, RuntimeError> {
+        let state = self.inner.state.lock().await;
+        state.ensure_thread_visible(thread_id)?;
+        state.store.turn_checkpoint(thread_id, turn_id)
+    }
+
+    /// Lists all persisted checkpoints for `thread_id`, ordered newest-first.
+    pub(crate) async fn list_thread_checkpoints(
+        &self,
+        thread_id: Uuid,
+    ) -> Result<Vec<StoredTurnCheckpoint>, RuntimeError> {
+        let state = self.inner.state.lock().await;
+        state.ensure_thread_visible(thread_id)?;
+        state.store.list_thread_checkpoints(thread_id)
+    }
+
+    /// Marks pruned checkpoints as `pruned` in SQLite and broadcasts updated summaries for each pruned turn.
+    pub(crate) async fn mark_turn_checkpoints_pruned_and_broadcast(
+        &self,
+        thread_id: Uuid,
+        turn_ids: &[Uuid],
+        updated_at: i64,
+    ) -> Result<usize, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        if state.deleting_threads.contains(&thread_id) || turn_ids.is_empty() {
+            return Ok(0);
+        }
+        let count = state
+            .store
+            .mark_turn_checkpoints_pruned(turn_ids, updated_at)?;
+        for &turn_id in turn_ids {
+            if let Ok(Some(row)) = state.store.turn_checkpoint(thread_id, turn_id) {
+                let seq = state.broadcast_change(
+                    thread_id,
+                    ThreadChange::TurnCheckpointUpdated {
+                        turn_id,
+                        checkpoint: Some(Box::new(row.to_summary())),
+                    },
+                )?;
+                let _ = state
+                    .store
+                    .persist_seq_only(thread_id, seq, now_epoch_millis());
+            }
+        }
+        Ok(count)
+    }
+
+    /// Inserts one newly started checkpoint restore transaction row (`applying`).
+    pub(crate) async fn insert_checkpoint_restore_tx(
+        &self,
+        record: &StoredCheckpointRestoreTx,
+    ) -> Result<(), RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        state.ensure_thread_mutable(record.thread_id)?;
+        state.store.insert_checkpoint_restore_tx(record)
+    }
+
+    /// Loads one persisted checkpoint restore transaction by its UUID.
+    pub(crate) async fn checkpoint_restore_tx(
+        &self,
+        tx_id: Uuid,
+    ) -> Result<Option<StoredCheckpointRestoreTx>, RuntimeError> {
+        let state = self.inner.state.lock().await;
+        state.store.checkpoint_restore_tx(tx_id)
+    }
+
+    /// Loads the latest `interrupted` restore transaction for `thread_id`, if any.
+    pub(crate) async fn latest_interrupted_restore_for_thread(
+        &self,
+        thread_id: Uuid,
+    ) -> Result<Option<StoredCheckpointRestoreTx>, RuntimeError> {
+        let state = self.inner.state.lock().await;
+        state.ensure_thread_visible(thread_id)?;
+        state.store.latest_interrupted_restore_for_thread(thread_id)
+    }
+
+    /// Updates one restore transaction's status and optionally broadcasts `ThreadChange::InterruptedRestoreUpdated`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn update_checkpoint_restore_tx_status(
+        &self,
+        thread_id: Uuid,
+        tx_id: Uuid,
+        status: CheckpointRestoreTxStatus,
+        error_code: Option<&str>,
+        error_message: Option<&str>,
+        finished_at: Option<i64>,
+        broadcast_interrupted: Option<Option<InterruptedCheckpointRestore>>,
+    ) -> Result<bool, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        let changed = state.store.update_checkpoint_restore_tx_status(
+            tx_id,
+            status,
+            error_code,
+            error_message,
+            finished_at,
+        )?;
+        if let Some(restore) = broadcast_interrupted
+            && !state.deleting_threads.contains(&thread_id)
+        {
+            let seq = state.broadcast_change(
+                thread_id,
+                ThreadChange::InterruptedRestoreUpdated { restore },
+            )?;
+            let _ = state
+                .store
+                .persist_seq_only(thread_id, seq, now_epoch_millis());
+        }
+        Ok(changed)
+    }
+
+    /// Inspects live thread and write-lease concurrency guards governing whether checkpoint restore can apply.
+    pub(crate) async fn inspect_thread_checkpoint_guards(
+        &self,
+        thread_id: Uuid,
+    ) -> Result<ThreadCheckpointGuards, RuntimeError> {
+        let state = self.inner.state.lock().await;
+        state.ensure_thread_visible(thread_id)?;
+        let thread = state.store.thread(thread_id)?;
+        let lease_key = lease_key_for_thread(&thread);
+        let has_pending_interaction = state
+            .connections
+            .get(&thread_id)
+            .is_some_and(|conn| !conn.requests.is_empty());
+        let has_active_turn = state
+            .connections
+            .get(&thread_id)
+            .is_some_and(|conn| conn.turn.is_some())
+            || state.live_turns.contains_key(&thread_id);
+        let has_queued_turn = state.write_leases.has_queued_turn(thread_id);
+        let write_lease_busy = state.write_leases.has_overlapping_agent_holder(&lease_key)
+            || state
+                .write_leases
+                .has_overlapping_external_lease(&lease_key);
+        let has_interrupted_restore = state
+            .store
+            .latest_interrupted_restore_for_thread(thread_id)?
+            .is_some();
+        Ok(ThreadCheckpointGuards {
+            has_pending_interaction,
+            has_active_turn,
+            has_queued_turn,
+            write_lease_busy,
+            has_interrupted_restore,
+        })
+    }
+}
+
+/// Live concurrency guard snapshot evaluated for checkpoint restore preview and execution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ThreadCheckpointGuards {
+    pub has_pending_interaction: bool,
+    pub has_active_turn: bool,
+    pub has_queued_turn: bool,
+    pub write_lease_busy: bool,
+    pub has_interrupted_restore: bool,
+}
+
+/// Runtime-internal provider supplying active checkpoint restore summaries to `AgentRuntime::exit_summary`.
+pub(crate) trait CheckpointExitSummaryProvider: Send + Sync {
+    /// Returns summaries of all currently executing checkpoint restore or rollback operations.
+    fn active_checkpoint_restores(&self) -> Vec<ActiveCheckpointRestoreSummary>;
+}
+
+/// Boxed `Send` future alias used by `CheckpointLifecycleHook` callbacks.
+pub(crate) type CheckpointHookFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Weak runtime-internal seam wiring `AgentRuntime` turn boundaries and deletions into `CheckpointService`.
+pub(crate) trait CheckpointLifecycleHook: Send + Sync {
+    /// Captures the pre-turn `before` baseline snapshot within the configured 5-second budget.
+    fn capture_before(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        workspace_id: Option<Uuid>,
+        execution_root: PathBuf,
+    ) -> CheckpointHookFuture<'_, ()>;
+
+    /// Captures the post-turn `after` snapshot, computes attributed file changes, broadcasts, and prunes FIFO.
+    fn capture_after(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        terminal_status: TurnStatus,
+    ) -> CheckpointHookFuture<'_, ()>;
+
+    /// Cleans up an orphaned pre-turn baseline snapshot when a turn aborts before provider dispatch.
+    fn abort_before(&self, thread_id: Uuid, turn_id: Uuid) -> CheckpointHookFuture<'_, ()>;
+
+    /// Batch-deletes hidden Git refs and scratch capture indexes owned by deleted threads.
+    fn cleanup_threads(
+        &self,
+        thread_ids: Vec<Uuid>,
+        refs: Vec<StoredCheckpointRef>,
+    ) -> CheckpointHookFuture<'_, ()>;
+
+    /// Batch-deletes hidden Git refs and scratch capture indexes owned by a removed workspace.
+    fn cleanup_workspace(
+        &self,
+        workspace_path: PathBuf,
+        refs: Vec<StoredCheckpointRef>,
+    ) -> CheckpointHookFuture<'_, ()>;
+
+    /// Checks whether a persisted `interrupted` transaction's `pre_restore_ref` is still resolvable in Git.
+    fn is_pre_restore_ref_available(
+        &self,
+        repo_root: PathBuf,
+        ref_name: String,
+    ) -> CheckpointHookFuture<'_, bool>;
+
+    /// Returns whether the execution root is currently in consecutive-timeout backoff mode.
+    fn is_execution_root_in_timeout_backoff(&self, execution_root: &str) -> bool;
+
+    /// Returns whether any checkpoint restore or rollback currently targets `execution_root_key`.
+    fn has_active_restore_for_execution_root(&self, execution_root_key: &str) -> bool;
 }

@@ -80,12 +80,21 @@ impl AgentRuntime {
 
     /// Removes a registered workspace from the recent list when it has no bound threads.
     pub async fn remove_workspace(&self, workspace_id: Uuid) -> Result<(), RuntimeError> {
-        self.inner
-            .state
-            .lock()
-            .await
-            .store
-            .remove_workspace(workspace_id)?;
+        let (workspace_path, collected_refs) = {
+            let mut state = self.inner.state.lock().await;
+            let ws_path = state.store.workspace(workspace_id).ok().map(|ws| ws.path);
+            let refs = state
+                .store
+                .collect_workspace_checkpoint_refs(workspace_id)
+                .unwrap_or_default();
+            state.store.remove_workspace(workspace_id)?;
+            (ws_path, refs)
+        };
+        if let Some(hook) = self.checkpoint_lifecycle_hook()
+            && let Some(path) = workspace_path
+        {
+            hook.cleanup_workspace(path, collected_refs).await;
+        }
         self.run_workspace_removed_hooks(workspace_id).await;
         Ok(())
     }

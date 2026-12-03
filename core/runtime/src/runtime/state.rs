@@ -33,7 +33,7 @@ use crate::{
 use super::{
     catalog::ProviderCatalogCache,
     connection::{ConnectionTask, run_connection, teardown_provider_connection},
-    hooks::LifecycleHooks,
+    hooks::{CheckpointExitSummaryProvider, CheckpointLifecycleHook, LifecycleHooks},
     quota::{StorageQuotaConfig, StorageQuotaStatus},
     resolver::RuntimeInstanceResolver,
     write_lease::{QueuePositionUpdate, WriteLeaseRegistry},
@@ -46,6 +46,8 @@ pub(super) struct RuntimeInner {
     pub worktree_roots_provider: StdRwLock<Arc<dyn crate::workspace::ManagedWorktreeRootsProvider>>,
     pub worktree_removal_gate: StdRwLock<Arc<WorktreeRemovalGate>>,
     pub worktree_exit_provider: StdRwLock<Option<Arc<dyn WorktreeExitSummaryProvider>>>,
+    pub checkpoint_exit_provider: StdRwLock<Option<Arc<dyn CheckpointExitSummaryProvider>>>,
+    pub checkpoint_hook: StdRwLock<Option<Arc<dyn CheckpointLifecycleHook>>>,
     pub reconciled_turns: Vec<ReconciledTurn>,
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,
@@ -682,6 +684,27 @@ async fn finish_promoted_turn_dispatch(
         return;
     };
     let resolved = inner.instance_resolver.resolve_for_turn(&record);
+    let checkpoint_hook = inner
+        .checkpoint_hook
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let captured_before = if resolved.is_ok()
+        && next.input.permission_mode.requires_write_lease()
+        && record.provider.server_url.is_none()
+        && let Some(hook) = checkpoint_hook.as_ref()
+    {
+        hook.capture_before(
+            next.thread_id,
+            next.turn_id,
+            record.workspace_id,
+            record.execution_root().to_path_buf(),
+        )
+        .await;
+        true
+    } else {
+        false
+    };
     let mut state = inner.state.lock().await;
     if state.shutting_down
         || state.deleting_threads.contains(&next.thread_id)
@@ -689,6 +712,10 @@ async fn finish_promoted_turn_dispatch(
             live.turn_id() == next.turn_id && live.status() == TurnStatus::Starting
         })
     {
+        drop(state);
+        if captured_before && let Some(hook) = checkpoint_hook {
+            hook.abort_before(next.thread_id, next.turn_id).await;
+        }
         return;
     }
     let runtime_settings = match resolved {

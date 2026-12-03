@@ -334,26 +334,39 @@ impl AgentRuntime {
             teardown_provider_connection(active_turn, commands, closed).await;
         }
 
-        let mut state = self.inner.state.lock().await;
-        for &thread_id in &target_ids {
-            state.deleting_threads.remove(&thread_id);
-            state.thread_seqs.remove(&thread_id);
-            state.subscriptions.remove(&thread_id);
-        }
-        let delete_result = state.store.delete_threads_batch(&target_ids);
-        if delete_result.is_ok() {
+        let (reclaimed_pages, collected_refs) = {
+            let mut state = self.inner.state.lock().await;
+            let mut refs = Vec::new();
             for &thread_id in &target_ids {
-                state.attachments.delete_thread_dir(thread_id);
+                if let Ok(thread_refs) = state.store.collect_thread_checkpoint_refs(thread_id) {
+                    refs.extend(thread_refs);
+                }
+                state.deleting_threads.remove(&thread_id);
+                state.thread_seqs.remove(&thread_id);
+                state.subscriptions.remove(&thread_id);
             }
-            state.publish_quota_if_changed();
-        }
-        // Release any held write leases only after provider teardown completes so promoted writers never overlap.
-        for &thread_id in &target_ids {
-            if state.write_leases.holds_lease(thread_id) {
-                state.release_write_lease_and_promote(thread_id, None);
+            let delete_result = state.store.delete_threads_batch(&target_ids);
+            if delete_result.is_ok() {
+                for &thread_id in &target_ids {
+                    state.attachments.delete_thread_dir(thread_id);
+                }
+                state.publish_quota_if_changed();
             }
+            // Release any held write leases only after provider teardown completes so promoted writers never overlap.
+            for &thread_id in &target_ids {
+                if state.write_leases.holds_lease(thread_id) {
+                    state.release_write_lease_and_promote(thread_id, None);
+                }
+            }
+            (delete_result?, refs)
+        };
+
+        if let Some(hook) = self.checkpoint_lifecycle_hook()
+            && !target_ids.is_empty()
+        {
+            hook.cleanup_threads(target_ids.clone(), collected_refs)
+                .await;
         }
-        let reclaimed_pages = delete_result?;
 
         Ok(BatchDeleteThreadsResult {
             deleted_thread_ids: target_ids,
@@ -440,19 +453,29 @@ impl AgentRuntime {
             teardown_provider_connection(active_turn, commands, closed).await;
         }
 
-        let mut state = self.inner.state.lock().await;
-        state.deleting_threads.remove(&thread_id);
-        state.thread_seqs.remove(&thread_id);
-        state.subscriptions.remove(&thread_id);
-        let delete_result = state.store.delete_thread(thread_id);
-        if delete_result.is_ok() {
-            state.attachments.delete_thread_dir(thread_id);
-            state.publish_quota_if_changed();
+        let (reclaimed_pages, collected_refs) = {
+            let mut state = self.inner.state.lock().await;
+            let refs = state
+                .store
+                .collect_thread_checkpoint_refs(thread_id)
+                .unwrap_or_default();
+            state.deleting_threads.remove(&thread_id);
+            state.thread_seqs.remove(&thread_id);
+            state.subscriptions.remove(&thread_id);
+            let delete_result = state.store.delete_thread(thread_id);
+            if delete_result.is_ok() {
+                state.attachments.delete_thread_dir(thread_id);
+                state.publish_quota_if_changed();
+            }
+            if state.write_leases.holds_lease(thread_id) {
+                state.release_write_lease_and_promote(thread_id, None);
+            }
+            (delete_result?, refs)
+        };
+
+        if let Some(hook) = self.checkpoint_lifecycle_hook() {
+            hook.cleanup_threads(vec![thread_id], collected_refs).await;
         }
-        if state.write_leases.holds_lease(thread_id) {
-            state.release_write_lease_and_promote(thread_id, None);
-        }
-        let reclaimed_pages = delete_result?;
 
         Ok(DeleteThreadResult {
             thread_id,

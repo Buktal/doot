@@ -287,6 +287,7 @@ fn create_main_window(
     app.manage(services.workspace_files);
     app.manage(services.attachments);
     app.manage(services.worktrees);
+    app.manage(services.checkpoints);
     app.manage(IpcSubscriptions::default());
     app.manage(TerminalSubscriptions::default());
     #[cfg(target_os = "macos")]

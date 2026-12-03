@@ -186,8 +186,18 @@ impl AgentRuntime {
         execution_root_key: &str,
         exclude_thread_id: Option<Uuid>,
     ) -> ExecutionRootThreadBlockers {
-        let state = self.inner.state.lock().await;
-        collect_execution_root_thread_activity(&state, execution_root_key, exclude_thread_id)
+        let mut blockers = {
+            let state = self.inner.state.lock().await;
+            collect_execution_root_thread_activity(&state, execution_root_key, exclude_thread_id)
+        };
+        if let Some(hook) = self.checkpoint_lifecycle_hook()
+            && hook.has_active_restore_for_execution_root(execution_root_key)
+        {
+            blockers
+                .active_turns
+                .push("active checkpoint restore".to_string());
+        }
+        blockers
     }
 
     /// Finds all persisted threads (active and archived) bound to `worktree_path`.

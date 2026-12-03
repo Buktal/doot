@@ -136,6 +136,11 @@ impl WriteLeaseRegistry {
             .any(|(key, slot)| slot.holder.is_some() && identity_keys_overlap(scope_key, key))
     }
 
+    /// Returns whether any active transient external lease overlaps `scope_key`.
+    pub(super) fn has_overlapping_external_lease(&self, scope_key: &str) -> bool {
+        self.overlapping_external_lease_id(scope_key).is_some()
+    }
+
     /// Returns the identifier of any active transient external lease overlapping `scope_key`.
     fn overlapping_external_lease_id(&self, scope_key: &str) -> Option<Uuid> {
         self.external_leases

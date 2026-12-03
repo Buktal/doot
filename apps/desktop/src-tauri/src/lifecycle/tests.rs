@@ -481,6 +481,50 @@ mod exit_tests {
             ExitRequestDecision::ShutdownImmediately
         );
     }
+
+    // Verifies ExitCoordinator gates exit with Prompt while only checkpoint restores are in flight.
+    #[test]
+    fn exit_coordinator_blocks_exit_while_checkpoint_restore_in_flight() {
+        let coordinator = ExitCoordinator::default();
+        let restore = pamu_agent_runtime::checkpoints::ActiveCheckpointRestoreSummary {
+            tx_id: uuid::Uuid::new_v4(),
+            thread_id: uuid::Uuid::new_v4(),
+            thread_title: Some("Fix parser".into()),
+            target_turn_id: uuid::Uuid::new_v4(),
+            execution_root: r"D:\Project\Pamu".into(),
+            selected_file_count: 3,
+        };
+
+        let decision = coordinator.evaluate_exit_request(
+            RuntimeExitSummary {
+                shutting_down: false,
+                active_turns: Vec::new(),
+                pending_interactions: Vec::new(),
+                unsaved_files: Vec::new(),
+                active_worktree_creations: Vec::new(),
+                active_checkpoint_restores: vec![restore.clone()],
+            },
+            true,
+        );
+        match decision {
+            ExitRequestDecision::Prompt(summary) => {
+                assert!(summary.active_turns.is_empty());
+                assert!(summary.pending_interactions.is_empty());
+                assert!(summary.unsaved_files.is_empty());
+                assert!(summary.active_worktree_creations.is_empty());
+                assert_eq!(summary.active_checkpoint_restores, vec![restore]);
+            }
+            other => {
+                panic!("expected Prompt for active checkpoint restore, got {other:?}")
+            }
+        }
+
+        coordinator.cancel_prompt();
+        assert_eq!(
+            coordinator.evaluate_exit_request(RuntimeExitSummary::default(), true),
+            ExitRequestDecision::ShutdownImmediately
+        );
+    }
 }
 
 mod local_logs_tests {

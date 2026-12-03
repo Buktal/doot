@@ -39,6 +39,9 @@ pub use self::catalog::{
     CatalogCachePolicy, DEFAULT_CATALOG_TTL, MAX_CATALOG_WORKSPACES_PER_PROVIDER,
 };
 pub use self::connection::INTERRUPT_DEADLINE;
+pub(crate) use self::hooks::{
+    CheckpointExitSummaryProvider, CheckpointHookFuture, CheckpointLifecycleHook,
+};
 pub use self::quota::{
     DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR,
     StorageQuotaConfig, StorageQuotaLevel, StorageQuotaStatus,
@@ -197,6 +200,8 @@ impl AgentRuntime {
                 crate::worktrees::WorktreeRemovalGate::default(),
             )),
             worktree_exit_provider: StdRwLock::new(None),
+            checkpoint_exit_provider: StdRwLock::new(None),
+            checkpoint_hook: StdRwLock::new(None),
             reconciled_turns,
             streaming: options.streaming,
             attachments: attachments.clone(),
@@ -363,6 +368,12 @@ impl AgentRuntime {
     pub(crate) fn cached_workspace_name_sync(&self, workspace_id: uuid::Uuid) -> Option<String> {
         let state = self.inner.state.try_lock().ok()?;
         state.store.workspace(workspace_id).ok().map(|ws| ws.name)
+    }
+
+    /// Best-effort non-blocking thread title lookup used when building exit-barrier summaries.
+    pub(crate) fn cached_thread_title_sync(&self, thread_id: uuid::Uuid) -> Option<String> {
+        let state = self.inner.state.try_lock().ok()?;
+        state.store.thread(thread_id).ok().and_then(|t| t.title)
     }
 
     /// Loads one persisted thread record annotated with live instance and execution-root availability.

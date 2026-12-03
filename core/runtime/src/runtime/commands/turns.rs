@@ -206,6 +206,43 @@ impl AgentRuntime {
             return Ok(());
         }
 
+        let should_capture_before = input.permission_mode.requires_write_lease()
+            && provider.workspace_binding(&runtime_settings) == WorkspaceBinding::Local
+            && record.provider.server_url.is_none();
+        let checkpoint_hook = should_capture_before
+            .then(|| self.checkpoint_lifecycle_hook())
+            .flatten();
+
+        if let Some(hook) = checkpoint_hook {
+            let workspace_id = record.workspace_id;
+            let execution_root = record.execution_root().to_path_buf();
+            // Release the runtime mutex while running the bounded 5-second baseline snapshot so
+            // concurrent read/interrupt operations remain responsive.
+            drop(state);
+            hook.capture_before(thread_id, turn_id, workspace_id, execution_root)
+                .await;
+            let mut state = self.inner.state.lock().await;
+            let still_starting = !state.shutting_down
+                && !state.deleting_threads.contains(&thread_id)
+                && state.live_turns.get(&thread_id).is_some_and(|live| {
+                    live.turn_id() == turn_id && live.status() == TurnStatus::Starting
+                });
+            if !still_starting {
+                drop(state);
+                hook.abort_before(thread_id, turn_id).await;
+                return Ok(());
+            }
+            state.dispatch_turn_to_provider(
+                thread_id,
+                turn_id,
+                record,
+                runtime_settings,
+                provider,
+                input,
+            )?;
+            return Ok(());
+        }
+
         state.dispatch_turn_to_provider(
             thread_id,
             turn_id,

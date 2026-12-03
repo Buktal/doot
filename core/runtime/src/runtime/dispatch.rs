@@ -488,8 +488,22 @@ impl State {
             )
         })();
 
-        // Always release the workspace write lease once the holding turn settles so FIFO waiters never starve.
-        self.release_write_lease_and_promote(thread_id, Some(turn_id));
+        // If a mutating turn has a pending checkpoint capture (or timeout backoff probe), run
+        // post-turn `after` capture asynchronously while holding the write lease so queued writers
+        // never overlap the snapshot, then always release the write lease on completion.
+        let deferred_checkpoint = self.prepare_post_turn_checkpoint(thread_id, turn_id, status);
+        if let Some((weak_inner, hook)) = deferred_checkpoint {
+            tokio::spawn(async move {
+                hook.capture_after(thread_id, turn_id, status).await;
+                if let Some(inner) = weak_inner.upgrade() {
+                    let mut state = inner.state.lock().await;
+                    state.release_write_lease_and_promote(thread_id, Some(turn_id));
+                }
+            });
+        } else {
+            // Always release the workspace write lease once the holding turn settles so FIFO waiters never starve.
+            self.release_write_lease_and_promote(thread_id, Some(turn_id));
+        }
 
         result.inspect_err(|_| {
             diagnostics::failure_with_id(
@@ -498,5 +512,37 @@ impl State {
                 "无法保存轮次终态",
             );
         })
+    }
+
+    /// Checks whether a newly settled terminal turn should defer write-lease release to run post-turn
+    /// checkpoint capture (`after` snapshot or timeout-backoff recovery probe).
+    fn prepare_post_turn_checkpoint(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        status: TurnStatus,
+    ) -> Option<(
+        Weak<RuntimeInner>,
+        std::sync::Arc<dyn super::hooks::CheckpointLifecycleHook>,
+    )> {
+        if !status.is_terminal() || self.shutting_down || self.deleting_threads.contains(&thread_id)
+        {
+            return None;
+        }
+        let inner = self.weak_inner.upgrade()?;
+        let hook = inner
+            .checkpoint_hook
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        let record = self.store.turn_checkpoint(thread_id, turn_id).ok()??;
+        let should_run = match record.status {
+            crate::checkpoints::CheckpointStatus::Capturing => true,
+            crate::checkpoints::CheckpointStatus::SkippedTimeout => {
+                hook.is_execution_root_in_timeout_backoff(&record.execution_root)
+            }
+            _ => false,
+        };
+        should_run.then(|| (self.weak_inner.clone(), hook))
     }
 }
